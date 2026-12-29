@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Bank reconciliation workpaper",
+    "description": "Compares local bank statement and general-ledger CSV files by exact signed amount within an inclusive date window, one-to-one only, and writes a human-review XLSX workpaper plus a local JSON snapshot. Adds reconcile_bank_statements, explain_unmatched_item, and export_reconciliation_workpaper. No network or model calls, automatic postings, approvals, or bank and ERP write-back. Results depend on your files; the closing-balance indicator assumes equal opening balances and the same currency and decimal places. Human review is required."
+  }
+}

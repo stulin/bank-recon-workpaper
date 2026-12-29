@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "银行对账底稿",
+    "description": "按完全一致的带符号金额与含端点的日期窗口，将本地银行流水 CSV 与总账 CSV 逐笔一对一核对，并生成本地 XLSX 复核底稿和 JSON 快照。提供 reconcile_bank_statements、explain_unmatched_item 和 export_reconciliation_workpaper 三个工具。不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP。结果取决于输入文件；余额指标假设期初余额相等且两边币种和小数位一致，须人工复核。"
+  }
+}

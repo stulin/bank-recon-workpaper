@@ -1,0 +1,4 @@
+- insert:
+    - id: bank-recon-workpaper
+      name: bank-recon-workpaper
+      config: {}

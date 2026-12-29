@@ -1,0 +1,18 @@
+# Local test outputs and generated workpapers
+/output/
+/manual-test/out/*.xlsx
+/manual-test/out/*.json
+/manual-test/localized/
+*.tgz
+
+# Node, DSH, and tooling state
+node_modules/
+.plugin-manager/
+.plugin-market-cache/
+*.log
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

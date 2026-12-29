@@ -1,0 +1,60 @@
+{
+  "name": "bank-recon-workpaper",
+  "version": "0.1.0",
+  "description": "Local, human-review bank-to-ledger comparison workpaper generator for DeepSeek Harness, with exact fixed-point matching and no network, model, posting, approval, or write-back calls.",
+  "type": "module",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "bank-reconciliation",
+    "workpaper",
+    "csv",
+    "xlsx",
+    "local-first"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "src",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "CHANGELOG.md",
+    "RESPONSIBLE_USE.md",
+    "THIRD_PARTY_NOTICES.md",
+    "examples/bank-statement.csv",
+    "examples/general-ledger.csv",
+    "examples/reconciliation-workpaper.xlsx",
+    "examples/reconciliation-workpaper.workpaper.json",
+    "manual-test/README.md",
+    "manual-test/cases",
+    "manual-test/out/README.txt",
+    "manual-test/reset.ps1",
+    "scripts/generate-example.mjs",
+    "scripts/localize_workpaper_zh.py",
+    "test/run-tests.mjs",
+    "test/verify_workbook.py",
+    "test/fixtures/gbk-bank.csv"
+  ],
+  "engines": {
+    "dsh": "^0.4.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/run-tests.mjs",
+    "test:xlsx": "python test/verify_workbook.py examples/reconciliation-workpaper.xlsx"
+  }
+}
