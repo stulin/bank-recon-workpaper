@@ -330,8 +330,8 @@ const TOOL_DEFINITIONS = [
     name: 'reconcile_bank_statements',
     host: 'independent',
     description:
-      'Compare a local bank statement CSV with a local general-ledger CSV by exact signed amount and an inclusive '
-      + 'date window. Matches only 1:1 pairs. Writes a new XLSX workpaper and a companion JSON snapshot, then returns '
+      'Compare a local bank statement with a local general-ledger extract (CSV or XLSX) by exact signed amount and an '
+      + 'inclusive date window. XLSX inputs use deterministic header/column detection. Matches only 1:1 pairs. Writes a new XLSX workpaper and a companion JSON snapshot, then returns '
       + 'bounded counts, summary amounts, quality findings, and sample unmatched IDs without statement descriptions. '
       + 'Existing files are never overwritten. No network or model calls, automatic postings, approvals, or bank/ERP '
       + 'write-back; the output is for human review and is not an audit, assurance, or approval conclusion.',
@@ -343,15 +343,17 @@ const TOOL_DEFINITIONS = [
         bank_file: {
           type: 'string',
           description:
-            'Absolute local path to the bank statement CSV. Requires a date column and a signed amount column; '
-            + 'optional reference, description, and running/closing balance columns. English and Chinese header aliases '
-            + 'are listed in the plugin README. Amounts must be decimal text, not formulas.',
+            'Absolute local path to the bank statement (.csv or .xlsx, no macros). Requires a date column and either '
+            + 'a signed amount column or separate receipt/payment or debit/credit columns; optional reference, '
+            + 'description, and balance columns. XLSX files are read locally with header/column auto-detection. '
+            + 'English and Chinese header aliases are listed in the plugin README. Amounts must be decimal values, not formulas.',
         },
         ledger_file: {
           type: 'string',
           description:
-            'Absolute local path to the general-ledger CSV. Uses the same signed-amount convention, currency, and '
-            + 'decimal places as the bank file. Must be a different file from bank_file.',
+            'Absolute local path to the general-ledger extract (.csv or .xlsx, no macros). Uses the same currency and '
+            + 'decimal places as the bank file. For separate debit/credit columns, the ledger side treats debit as '
+            + 'positive/increase and credit as negative/decrease. Must be a different file from bank_file.',
         },
         output_file: {
           type: 'string',

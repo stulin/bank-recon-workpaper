@@ -2,13 +2,13 @@
 
 import { fail } from './errors.js';
 import { MAX_DECIMAL_PLACES, MAX_DATE_WINDOW_DAYS, MAX_PREVIEW_IDS } from './constants.js';
-import { loadStatement } from './csv.js';
 import { buildItemExplanation } from './reconcile.js';
 import {
   abortCheck,
   assertNewTarget,
   defaultWorkpaperPath,
   loadSnapshotFile,
+  localInputPath,
   localPath,
   makeRunId,
   removeQuietly,
@@ -19,6 +19,7 @@ import {
 import { buildSnapshot } from './workpaper.js';
 import { buildXlsx } from './xlsx.js';
 import { assertWriteAllowed } from './file-policy.js';
+import { loadStatementFile } from './import.js';
 
 function argsRecord(rawArgs) {
   if (typeof rawArgs !== 'object' || rawArgs === null || Array.isArray(rawArgs)) {
@@ -58,8 +59,8 @@ function integerOption(args, key, fallback, minimum, maximum) {
 function parseReconcileArgs(rawArgs) {
   const args = argsRecord(rawArgs);
   assertKnownArgs(args, new Set(['bank_file', 'ledger_file', 'output_file', 'date_window_days', 'decimal_places']));
-  const bankFile = localPath(requiredString(args, 'bank_file'), 'bank_file', '.csv');
-  const ledgerFile = localPath(requiredString(args, 'ledger_file'), 'ledger_file', '.csv');
+  const bankFile = localInputPath(requiredString(args, 'bank_file'), 'bank_file');
+  const ledgerFile = localInputPath(requiredString(args, 'ledger_file'), 'ledger_file');
   if (samePath(bankFile, ledgerFile)) {
     fail('SAME_INPUT_FILE', 'bank_file and ledger_file must be two different CSV files');
   }
@@ -124,7 +125,7 @@ function summarizeReconciliation(snapshot, workpaperFile, snapshotFile) {
  * Reconcile two local CSV files and write a new XLSX plus its companion JSON snapshot.
  * Existing files are never overwritten. No network, model, approval, posting, or write-back occurs.
  */
-export async function runReconciliation(rawArgs, signal, writeContext) {
+export async function runReconciliation(rawArgs, signal, writeContext, importOptions = {}) {
   const request = parseReconcileArgs(rawArgs);
   const createdAt = new Date().toISOString();
   const runId = makeRunId(createdAt);
@@ -146,9 +147,19 @@ export async function runReconciliation(rawArgs, signal, writeContext) {
     dateWindowDays: request.dateWindowDays,
     decimalPlaces: request.decimalPlaces,
   };
-  const bankReport = await loadStatement(request.bankFile, { ...options, signal });
+  const bankReport = await loadStatementFile(request.bankFile, {
+    ...options,
+    signal,
+    side: 'bank',
+    ...(importOptions?.bank ?? {}),
+  });
   abortCheck(signal);
-  const ledgerReport = await loadStatement(request.ledgerFile, { ...options, signal });
+  const ledgerReport = await loadStatementFile(request.ledgerFile, {
+    ...options,
+    signal,
+    side: 'ledger',
+    ...(importOptions?.ledger ?? {}),
+  });
   abortCheck(signal);
 
   const snapshot = buildSnapshot({ bankReport, ledgerReport, options, runId, createdAt });

@@ -5,7 +5,8 @@ export const ENGINE_VERSION = '0.1.2';
 export const SNAPSHOT_FORMAT = 'bank-recon-workpaper-snapshot';
 export const SNAPSHOT_VERSION = 1;
 
-export const MAX_CSV_BYTES = 20 * 1024 * 1024;
+export const MAX_INPUT_BYTES = 20 * 1024 * 1024;
+export const MAX_CSV_BYTES = MAX_INPUT_BYTES;
 export const MAX_SNAPSHOT_BYTES = 128 * 1024 * 1024;
 export const MAX_DATA_ROWS = 50_000;
 export const MAX_CELL_CHARS = 1_000_000;

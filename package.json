@@ -5,6 +5,9 @@
   "type": "module",
   "license": "MIT",
   "author": "stulin",
+  "bin": {
+    "bank-recon-workpaper": "./bin/bank-recon-workpaper.mjs"
+  },
   "homepage": "https://stulin.github.io/bank-recon-workpaper/",
   "repository": {
     "type": "git",
@@ -32,6 +35,8 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "bin",
+    "public",
     "index.js",
     "src",
     "cordis.patch.yml",
@@ -41,7 +46,9 @@
     "RESPONSIBLE_USE.md",
     "THIRD_PARTY_NOTICES.md",
     "examples/bank-statement.csv",
+    "examples/bank-statement.xlsx",
     "examples/general-ledger.csv",
+    "examples/general-ledger.xlsx",
     "examples/reconciliation-workpaper.xlsx",
     "examples/reconciliation-workpaper.workpaper.json",
     "manual-test/README.md",
@@ -49,6 +56,7 @@
     "manual-test/out/README.txt",
     "manual-test/reset.ps1",
     "scripts/generate-example.mjs",
+    "scripts/build-example-xlsx.py",
     "scripts/localize_workpaper_zh.py",
     "test/run-tests.mjs",
     "test/verify_workbook.py",
@@ -63,6 +71,7 @@
     }
   },
   "scripts": {
+    "demo": "node ./bin/bank-recon-workpaper.mjs",
     "test": "node --test test/run-tests.mjs",
     "test:xlsx": "python test/verify_workbook.py examples/reconciliation-workpaper.xlsx"
   }

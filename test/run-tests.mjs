@@ -21,10 +21,15 @@ import { loadStatement } from '../src/csv.js';
 import { buildSnapshot, validateSnapshot } from '../src/workpaper.js';
 import { buildXlsx } from '../src/xlsx.js';
 import { apply as applyBankReconPlugin, inject as bankReconInject } from '../index.js';
+import { normalizeMapping } from '../src/columns.js';
+import { inspectTableFile, loadStatementFile } from '../src/import.js';
+import { startLocalUiServer } from '../src/local-ui-server.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BANK_FILE = path.join(ROOT, 'examples', 'bank-statement.csv');
 const LEDGER_FILE = path.join(ROOT, 'examples', 'general-ledger.csv');
+const BANK_XLSX = path.join(ROOT, 'examples', 'bank-statement.xlsx');
+const LEDGER_XLSX = path.join(ROOT, 'examples', 'general-ledger.xlsx');
 const FIXED_RUN_ID = 'BR-20261229T090000Z-ABCDEF12';
 const FIXED_CREATED_AT = '2026-12-29T09:00:00.000Z';
 
@@ -277,6 +282,170 @@ test('XLSX is a readable OPC ZIP with six sheets and no formulas for CSV text', 
   assert.ok(!ledgerXml.includes('<f>'), 'CSV-derived strings must never be formulas');
   assert.ok(!ledgerXml.includes('<f '), 'CSV-derived strings must never be formulas');
   assert.ok(entries.get('xl/worksheets/sheet1.xml').toString('utf8').includes('Zero difference under stated assumptions'));
+});
+
+test('XLSX inspection reads multiple sheets, merged headers, dates, and side-aware two-column mappings', async () => {
+  const bankInspected = await inspectTableFile(BANK_XLSX, { side: 'bank' });
+  assert.equal(bankInspected.format, 'xlsx');
+  assert.equal(bankInspected.delimiter, null);
+  assert.equal(bankInspected.sheets.length, 2);
+  const bankSheet = bankInspected.sheets.find(sheet => sheet.name === '银行流水');
+  assert.ok(bankSheet, 'the bank worksheet should be detected');
+  assert.equal(bankSheet.header_row, 3);
+  assert.deepEqual(bankSheet.headers, ['交易日期', '摘要', '借方发生额', '贷方发生额', '余额', '流水号']);
+  assert.deepEqual(bankSheet.suggestions[0], {
+    amount_mode: 'two_column',
+    columns: {
+      date: 0,
+      amount: null,
+      increase: 3,
+      decrease: 2,
+      balance: 4,
+      reference: 5,
+      description: 1,
+    },
+  });
+  const noteSheet = bankInspected.sheets.find(sheet => sheet.name === '说明');
+  assert.ok(noteSheet);
+  assert.equal(noteSheet.header_row, null);
+  assert.deepEqual(noteSheet.suggestions, []);
+
+  const ledgerInspected = await inspectTableFile(LEDGER_XLSX, { side: 'ledger' });
+  const ledgerSheet = ledgerInspected.sheets.find(sheet => sheet.name === '总账');
+  assert.ok(ledgerSheet);
+  assert.equal(ledgerSheet.header_row, 3);
+  assert.deepEqual(ledgerSheet.suggestions[0].columns, {
+    date: 0,
+    amount: null,
+    increase: 2,
+    decrease: 3,
+    balance: 4,
+    reference: 5,
+    description: 1,
+  });
+
+  const bankLoaded = await loadStatementFile(BANK_XLSX, { side: 'bank', decimalPlaces: 2 });
+  assert.equal(bankLoaded.sheetName, '银行流水');
+  assert.equal(bankLoaded.headerRow, 3);
+  assert.equal(bankLoaded.format, 'xlsx');
+  assert.equal(bankLoaded.rows.length, 5);
+  assert.deepEqual(bankLoaded.rows.map(row => row.source_line), [4, 5, 6, 7, 8]);
+  assert.deepEqual(bankLoaded.rows.map(row => row.amount_minor), [100000n, -25050n, -1500n, 30000n, -8000n]);
+  assert.deepEqual(bankLoaded.rows.map(row => row.balance_minor), [1100000n, 1074950n, 1073450n, 1103450n, 1095450n]);
+  assert.equal(bankLoaded.rows[0].reference, 'TXN-B001');
+  assert.equal(bankLoaded.rows[0].description, '客户甲回款');
+
+  const ledgerLoaded = await loadStatementFile(LEDGER_XLSX, { side: 'ledger', decimalPlaces: 2 });
+  assert.equal(ledgerLoaded.sheetName, '总账');
+  assert.deepEqual(ledgerLoaded.rows.map(row => row.amount_minor), [100000n, -25050n, 30000n, -5000n, -8000n, 50000n]);
+  assert.deepEqual(ledgerLoaded.rows.map(row => row.source_line), [4, 5, 6, 7, 8, 9]);
+});
+
+test('CSV header detection skips preamble rows and supports receipt/payment columns with explicit mapping', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-import-csv-'));
+  const bankCsv = path.join(directory, 'bank.csv');
+  try {
+    await fs.writeFile(bankCsv,
+      '某银行交易明细\n导出时间：2026-03-31\n交易日期,收入,支出,余额,流水号,摘要\n'
+      + '2026-03-01,1000,,11000,TXN-B001,客户回款\n'
+      + '2026-03-02,,250.5,10749.5,TXN-B002,支付供应商\n', 'utf8');
+    const inspected = await inspectTableFile(bankCsv, { side: 'bank' });
+    assert.equal(inspected.format, 'csv');
+    assert.equal(inspected.sheets[0].header_row, 3);
+    assert.deepEqual(inspected.sheets[0].suggestions[0], {
+      amount_mode: 'two_column',
+      columns: {
+        date: 0,
+        amount: null,
+        increase: 1,
+        decrease: 2,
+        balance: 3,
+        reference: 4,
+        description: 5,
+      },
+    });
+    const loaded = await loadStatementFile(bankCsv, { side: 'bank', decimalPlaces: 2 });
+    assert.deepEqual(loaded.rows.map(row => row.source_line), [4, 5]);
+    assert.deepEqual(loaded.rows.map(row => row.amount_minor), [100000n, -25050n]);
+    const explicit = await loadStatementFile(bankCsv, {
+      side: 'bank',
+      decimalPlaces: 2,
+      mapping: {
+        amount_mode: 'two_column',
+        columns: { date: 0, amount: null, increase: 1, decrease: 2, balance: null, reference: null, description: null },
+      },
+    });
+    assert.equal(explicit.rows[0].reference, '');
+    assert.equal(explicit.rows[0].description, '');
+    assert.equal(explicit.rows[0].balance_minor, null);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('import rejects ambiguous, negative, malformed and incomplete mappings without guessing', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-import-errors-'));
+  const cases = [
+    ['日期,收入,支出\n2026-01-01,10,5\n', 'AMBIGUOUS_AMOUNT_DIRECTION'],
+    ['日期,收入,支出\n2026-01-01,,\n', 'INVALID_AMOUNT'],
+    ['日期,收入,支出\n2026-01-01,-10,\n', 'INVALID_TWO_COLUMN_AMOUNT'],
+  ];
+  try {
+    for (let index = 0; index < cases.length; index += 1) {
+      const file = path.join(directory, `case-${index}.csv`);
+      await fs.writeFile(file, cases[index][0], 'utf8');
+      await assert.rejects(
+        loadStatementFile(file, { side: 'bank', decimalPlaces: 2 }),
+        expectInputError(cases[index][1]),
+      );
+    }
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+  assert.deepEqual(normalizeMapping({
+    amount_mode: 'two_column',
+    columns: { date: 0, amount: null, increase: 2, decrease: 3, balance: 4, reference: 5, description: 1 },
+  }, 6).columns, { date: 0, amount: null, increase: 2, decrease: 3, balance: 4, reference: 5, description: 1 });
+  assert.throws(
+    () => normalizeMapping({ amount_mode: 'signed', columns: { date: 0, amount: 1, increase: 2, decrease: null } }, 3),
+    expectInputError('INVALID_MAPPING'),
+  );
+  assert.throws(
+    () => normalizeMapping({ amount_mode: 'signed', columns: { date: 0, amount: 9 } }, 3),
+    expectInputError('MAPPING_COLUMN_OUT_OF_RANGE'),
+  );
+  assert.throws(
+    () => normalizeMapping({ amount_mode: 'signed', columns: { date: 0, amount: 0 } }, 3),
+    expectInputError('DUPLICATE_MAPPING_COLUMN'),
+  );
+});
+
+test('XLSX inputs reconcile end to end and record source mapping in the snapshot', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-xlsx-e2e-'));
+  const workpaper = path.join(directory, 'xlsx-workpaper.xlsx');
+  try {
+    const result = await runReconciliation({
+      bank_file: BANK_XLSX,
+      ledger_file: LEDGER_XLSX,
+      output_file: workpaper,
+    });
+    assert.equal(result.counts.bank_rows, 5);
+    assert.equal(result.counts.ledger_rows, 6);
+    assert.equal(result.counts.matched_pairs, 3);
+    assert.equal(result.counts.unmatched_total, 5);
+    assert.equal(await pathExists(workpaper), true);
+    assert.equal(await pathExists(result.snapshot_file), true);
+    const snapshot = JSON.parse(await fs.readFile(result.snapshot_file, 'utf8'));
+    assert.equal(snapshot.inputs.bank.input_format, 'xlsx');
+    assert.equal(snapshot.inputs.bank.sheet_name, '银行流水');
+    assert.equal(snapshot.inputs.bank.header_row, 3);
+    assert.equal(snapshot.inputs.bank.delimiter, null);
+    assert.equal(snapshot.inputs.bank.mapping.amount_mode, 'two_column');
+    assert.equal(snapshot.inputs.ledger.mapping.columns.increase, 2);
+    assert.equal(snapshot.inputs.ledger.mapping.columns.decrease, 3);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('end-to-end tools write new files, explain items, re-export deterministically, and refuse overwrite', async () => {
@@ -565,6 +734,108 @@ test('DSH tool wiring resolves the session policy for each write', async () => {
     assert.equal(await pathExists(path.dirname(output)), false);
   } finally {
     await fs.rm(path.dirname(output), { recursive: true, force: true });
+  }
+});
+
+test('local demo server serves the UI and runs sample XLSX inputs through its loopback API', async () => {
+  const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-ui-test-'));
+  const started = await startLocalUiServer({ port: 0, host: '127.0.0.1', outputDir });
+  const token = started.server.localUi.token;
+  const authHeaders = { 'X-Bank-Recon-Token': token, 'Content-Type': 'application/json' };
+  try {
+    const pageResponse = await fetch(started.url);
+    assert.equal(pageResponse.status, 200);
+    assert.match(pageResponse.headers.get('content-security-policy'), /default-src 'self'/u);
+    const html = await pageResponse.text();
+    assert.ok(html.includes('银行对账底稿'));
+    assert.ok(html.includes(token));
+    assert.ok(!html.includes('__BANK_RECON_TOKEN__'));
+    assert.ok(!/https?:\/\//u.test(html), 'the demo page must not reference external URLs');
+
+    const unauthorized = await fetch(`${started.url}api/health`);
+    assert.equal(unauthorized.status, 401);
+    const health = await fetch(`${started.url}api/health`, { headers: { 'X-Bank-Recon-Token': token } });
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).local_only, true);
+
+    const bankUpload = await fetch(`${started.url}api/sample`, {
+      method: 'POST', headers: authHeaders, body: JSON.stringify({ side: 'bank' }),
+    });
+    assert.equal(bankUpload.status, 200);
+    const bank = await bankUpload.json();
+    const bankSheet = bank.inspection.sheets.find(sheet => sheet.name === '银行流水');
+    assert.ok(bankSheet);
+
+    const ledgerUpload = await fetch(`${started.url}api/sample`, {
+      method: 'POST', headers: authHeaders, body: JSON.stringify({ side: 'ledger' }),
+    });
+    assert.equal(ledgerUpload.status, 200);
+    const ledger = await ledgerUpload.json();
+    const ledgerSheet = ledger.inspection.sheets.find(sheet => sheet.name === '总账');
+    assert.ok(ledgerSheet);
+
+    const runResponse = await fetch(`${started.url}api/run`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        bank_upload_id: bank.upload_id,
+        ledger_upload_id: ledger.upload_id,
+        bank: { sheet_name: bankSheet.name, header_row: bankSheet.header_row, mapping: bankSheet.suggestions[0] },
+        ledger: { sheet_name: ledgerSheet.name, header_row: ledgerSheet.header_row, mapping: ledgerSheet.suggestions[0] },
+        date_window_days: 3,
+        decimal_places: 2,
+      }),
+    });
+    assert.equal(runResponse.status, 200);
+    const run = await runResponse.json();
+    assert.equal(run.counts.matched_pairs, 3);
+    assert.equal(run.counts.unmatched_total, 5);
+    assert.ok(run.workpaper_file.startsWith(outputDir));
+    assert.equal(run.inputs.bank_file, 'bank-statement.xlsx');
+    assert.equal(run.inputs.ledger_file, 'general-ledger.xlsx');
+    assert.equal(run.unmatched.length, 5);
+    assert.equal(run.downloads.workpaper, `/api/download?run_id=${encodeURIComponent(run.run_id)}&kind=workpaper`);
+
+    const download = await fetch(`${started.url}${run.downloads.workpaper.slice(1)}`, {
+      headers: { 'X-Bank-Recon-Token': token },
+    });
+    assert.equal(download.status, 200);
+    assert.match(download.headers.get('content-disposition'), /^attachment;/u);
+    const bytes = Buffer.from(await download.arrayBuffer());
+    assert.equal(bytes.subarray(0, 2).toString('ascii'), 'PK');
+
+    const snapshotResponse = await fetch(`${started.url}${run.downloads.snapshot.slice(1)}`, {
+      headers: { 'X-Bank-Recon-Token': token },
+    });
+    assert.equal(snapshotResponse.status, 200);
+    const snapshot = await snapshotResponse.json();
+    assert.equal(snapshot.inputs.bank.file_name, 'bank-statement.xlsx');
+    assert.equal(snapshot.inputs.ledger.file_name, 'general-ledger.xlsx');
+    assert.equal(snapshot.inputs.bank.sheet_name, '银行流水');
+    assert.equal(snapshot.inputs.ledger.mapping.amount_mode, 'two_column');
+
+    const explainResponse = await fetch(`${started.url}api/explain`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ run_id: run.run_id, item_id: 'B000003' }),
+    });
+    assert.equal(explainResponse.status, 200);
+    const explanation = await explainResponse.json();
+    assert.ok(explanation.candidate_causes.some(candidate => candidate.rule_id === 'BANK_FEE_OR_INTEREST_KEYWORD'));
+    assert.equal(explanation.requires_human_review, true);
+
+    const uploadResponse = await fetch(`${started.url}api/upload?side=bank&name=${encodeURIComponent('custom.csv')}`, {
+      method: 'POST',
+      headers: { 'X-Bank-Recon-Token': token, 'Content-Type': 'application/octet-stream' },
+      body: Buffer.from('日期,收入,支出\n2026-01-01,10,\n', 'utf8'),
+    });
+    assert.equal(uploadResponse.status, 200);
+    const uploaded = await uploadResponse.json();
+    assert.equal(uploaded.format, 'csv');
+    assert.equal(uploaded.inspection.sheets[0].suggestions[0].amount_mode, 'two_column');
+  } finally {
+    await new Promise(resolve => started.server.close(resolve));
+    await fs.rm(outputDir, { recursive: true, force: true });
   }
 });
 

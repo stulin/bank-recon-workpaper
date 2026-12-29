@@ -15,6 +15,7 @@ import {
 import { AMOUNT_PATTERN } from './decimal.js';
 import { dayToIso, parseDateToDay } from './dates.js';
 import { reconcileStatements } from './reconcile.js';
+import { normalizeMapping } from './columns.js';
 
 const RUN_ID_PATTERN = /^BR-\d{8}T\d{6}Z-[0-9A-F]{8}$/u;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/u;
@@ -158,8 +159,31 @@ function validateInputSource(input, label, expectedRows, scale) {
   integer(input.bytes, `${label}.bytes`, 1);
   integer(input.data_rows, `${label}.data_rows`, 1);
   check(input.data_rows === expectedRows, `${label}.data_rows does not match the stored rows`);
-  check(typeof input.delimiter === 'string' && [',', ';', '\t'].includes(input.delimiter),
-    `${label}.delimiter is invalid`);
+  const extendedKeys = ['input_format', 'sheet_name', 'header_row', 'header', 'mapping'];
+  const hasExtended = extendedKeys.some(key => input[key] !== undefined);
+  if (!hasExtended) {
+    check(typeof input.delimiter === 'string' && [',', ';', '\t'].includes(input.delimiter),
+      `${label}.delimiter is invalid`);
+  } else {
+    check(input.input_format === 'csv' || input.input_format === 'xlsx', `${label}.input_format is invalid`);
+    if (input.input_format === 'xlsx') {
+      check(input.delimiter === null, `${label}.delimiter must be null for xlsx input`);
+      nonEmptyText(input.sheet_name, `${label}.sheet_name`, 200);
+    } else {
+      check(typeof input.delimiter === 'string' && [',', ';', '\t'].includes(input.delimiter),
+        `${label}.delimiter is invalid`);
+      check(input.sheet_name === null || input.sheet_name === undefined, `${label}.sheet_name must be null for csv input`);
+    }
+    integer(input.header_row, `${label}.header_row`, 1);
+    check(Array.isArray(input.header), `${label}.header must be an array`);
+    input.header.forEach((entry, index) => text(entry, `${label}.header[${index}]`, MAX_CELL_CHARS));
+    check(input.mapping !== null && typeof input.mapping === 'object', `${label}.mapping must be an object`);
+    try {
+      normalizeMapping(input.mapping, input.header.length);
+    } catch (error) {
+      bad(`${label}.mapping is invalid: ${error.message}`);
+    }
+  }
   integer(scale, `${label}.decimal_places`);
 }
 
@@ -342,6 +366,20 @@ export function validateSnapshot(raw) {
 /** Build the complete local snapshot from two loaded source reports. */
 export function buildSnapshot({ bankReport, ledgerReport, options, runId, createdAt }) {
   const body = reconcileStatements(bankReport.rows, ledgerReport.rows, options);
+  const source = report => ({
+    file_name: report.fileName,
+    sha256: report.sha256,
+    bytes: report.bytes,
+    data_rows: report.rows.length,
+    delimiter: report.delimiter ?? null,
+    ...(report.format === undefined ? {} : {
+      input_format: report.format,
+      sheet_name: report.sheetName ?? null,
+      header_row: report.headerRow,
+      header: report.header,
+      mapping: report.mapping,
+    }),
+  });
   const snapshot = {
     format: SNAPSHOT_FORMAT,
     schema_version: SNAPSHOT_VERSION,
@@ -349,20 +387,8 @@ export function buildSnapshot({ bankReport, ledgerReport, options, runId, create
     run_id: runId,
     created_at: createdAt,
     inputs: {
-      bank: {
-        file_name: bankReport.fileName,
-        sha256: bankReport.sha256,
-        bytes: bankReport.bytes,
-        data_rows: bankReport.rows.length,
-        delimiter: bankReport.delimiter,
-      },
-      ledger: {
-        file_name: ledgerReport.fileName,
-        sha256: ledgerReport.sha256,
-        bytes: ledgerReport.bytes,
-        data_rows: ledgerReport.rows.length,
-        delimiter: ledgerReport.delimiter,
-      },
+      bank: source(bankReport),
+      ledger: source(ledgerReport),
       date_window_days: options.dateWindowDays,
       decimal_places: options.decimalPlaces,
       currency_assumption: 'Same currency and decimal places on both sides are assumed; no currency conversion is performed.',

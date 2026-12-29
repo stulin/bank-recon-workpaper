@@ -25,8 +25,7 @@ export function samePath(a, b) {
   return normalizedPath(a) === normalizedPath(b);
 }
 
-/** Accept only absolute local paths with the exact expected extension. */
-export function localPath(value, label, extension) {
+function localAbsolutePath(value, label) {
   if (typeof value !== 'string' || value.trim() === '') {
     fail('INVALID_ARGS', `${label} must be a non-empty absolute path`);
   }
@@ -38,10 +37,25 @@ export function localPath(value, label, extension) {
     fail('REMOTE_PATH_NOT_SUPPORTED',
       `${label} must be on a local filesystem path; UNC and double-slash network paths are not accepted`);
   }
+  return path.resolve(value);
+}
+
+/** Accept only absolute local paths with the exact expected extension. */
+export function localPath(value, label, extension) {
+  const resolved = localAbsolutePath(value, label);
   if (path.extname(value).toLowerCase() !== extension) {
     fail('UNSUPPORTED_EXTENSION', `${label} must use the ${extension} extension`);
   }
-  return path.resolve(value);
+  return resolved;
+}
+
+/** Accept a local input table in CSV or OOXML XLSX form. */
+export function localInputPath(value, label) {
+  const resolved = localAbsolutePath(value, label);
+  if (!['.csv', '.xlsx'].includes(path.extname(value).toLowerCase())) {
+    fail('UNSUPPORTED_EXTENSION', `${label} must use the .csv or .xlsx extension`);
+  }
+  return resolved;
 }
 
 export async function assertNewTarget(target, label) {
