@@ -79,17 +79,15 @@
           "human-review"
         ],
         "sortKeys": {
-          "published": 1798512866
+          "published": 1798518870
         }
       },
       "versions": [
         {
           "version": "0.1.0",
-          "publishTimestamp": 1798512866,
+          "publishTimestamp": 1798518870,
           "source": {
-            "type": "git",
-            "url": "https://github.com/stulin/bank-recon-workpaper",
-            "commit": "e2512432cc41cb18465fbeb2e7e7ecc8ba259ac4"
+            "type": "npm"
           },
           "engines": {
             "dsh": "^0.4.0-rc.1"
