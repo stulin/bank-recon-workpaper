@@ -216,6 +216,20 @@ export async function createLocalUiServer({
     return options;
   }
 
+  function contextualRunOptions(body) {
+    const options = {};
+    for (const key of [
+      'account_label', 'period_start', 'period_end', 'currency',
+      'bank_opening_balance', 'ledger_opening_balance',
+    ]) {
+      const value = body[key];
+      if (value === undefined || value === null) continue;
+      if (typeof value === 'string' && value.trim() === '') continue;
+      options[key] = value;
+    }
+    return options;
+  }
+
   async function handleSample(req, res) {
     const body = await readJson(req);
     if (body.side !== 'bank' && body.side !== 'ledger') {
@@ -273,6 +287,7 @@ export async function createLocalUiServer({
       output_file: outputFile,
       date_window_days: dateWindowDays,
       decimal_places: decimalPlaces,
+      ...contextualRunOptions(body),
     }, undefined, undefined, importOptions);
     const snapshot = JSON.parse(await fs.readFile(result.snapshot_file, 'utf8'));
     runs.set(result.run_id, {

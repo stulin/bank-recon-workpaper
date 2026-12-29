@@ -17,6 +17,7 @@ import { parseDateToDay } from './dates.js';
 import { readXlsxWorkbook } from './xlsx-read.js';
 
 const HEADER_SCAN_ROWS = 50;
+const TOTAL_ROW_PATTERN = /^(?:合\s*计|总\s*计|小\s*计|total|subtotal|grand\s*total)(?:\s*[:：].*)?$/iu;
 
 function cellText(cells, index) {
   return String(cells[index] ?? '').trim();
@@ -235,7 +236,7 @@ function parseTwoColumnAmount(row, mapping, decimalPlaces, location, cell) {
       `${location}: the increase/decrease columns must contain non-negative magnitudes; use signed mode for signed values`);
   }
   if (increase === null && decrease === null) {
-    fail('INVALID_AMOUNT', `${location}: amount is empty in both increase and decrease columns`);
+    fail('MISSING_AMOUNT', `${location}: amount is empty in both increase and decrease columns`);
   }
   if (increase !== null && decrease !== null && increase !== 0n && decrease !== 0n) {
     fail('AMBIGUOUS_AMOUNT_DIRECTION',
@@ -244,8 +245,19 @@ function parseTwoColumnAmount(row, mapping, decimalPlaces, location, cell) {
   return (increase ?? 0n) - (decrease ?? 0n);
 }
 
-function normalizeTableRows(tableFile, sheet, row, headers, mapping, decimalPlaces) {
+function normalizeTableRows(tableFile, sheet, row, headers, mapping, decimalPlaces, side) {
   const rows = [];
+  const importFindings = [];
+  const sheetLabel = side === 'bank' ? 'Bank' : 'GL';
+  const mappedIndexes = new Set(
+    Object.values(mapping.columns).filter(index => Number.isInteger(index)),
+  );
+  const unmappedIndexes = [];
+  for (let index = 0; index < headers.length; index += 1) {
+    if (!mappedIndexes.has(index)) unmappedIndexes.push(index);
+  }
+  const unmappedContent = new Map();
+  const skippedRows = [];
   const headerRowNumber = row.rowNumber;
   const locationPrefix = tableFile.format === 'xlsx' ? `sheet "${sheet.name}" row` : 'line';
   for (const sourceRow of sheet.rows) {
@@ -254,16 +266,55 @@ function normalizeTableRows(tableFile, sheet, row, headers, mapping, decimalPlac
     const mappedValues = mapping.amount_mode === 'signed'
       ? [mapping.columns.date, mapping.columns.amount, mapping.columns.balance, mapping.columns.reference, mapping.columns.description]
       : [mapping.columns.date, mapping.columns.increase, mapping.columns.decrease, mapping.columns.balance, mapping.columns.reference, mapping.columns.description];
-    if (mappedValues.every(index => cell(index) === '')) continue;
+    const totalLike = headers.some((_, index) => TOTAL_ROW_PATTERN.test(cell(index)));
+    const dateText = cell(mapping.columns.date);
+    if (mappedValues.every(index => cell(index) === '') || totalLike) {
+      let dateIsValid = false;
+      if (dateText !== '') {
+        try {
+          parseDateToDay(dateText, 'date');
+          dateIsValid = true;
+        } catch {
+          dateIsValid = false;
+        }
+      }
+      const shouldSkip = mappedValues.every(index => cell(index) === '')
+        || (totalLike && !dateIsValid);
+      if (shouldSkip) {
+        const nonEmpty = [];
+        for (let index = 0; index < headers.length; index += 1) {
+          const text = cell(index);
+          if (text !== '') nonEmpty.push({ index, text });
+        }
+        if (nonEmpty.length > 0) {
+          skippedRows.push({ source_row: sourceRow.rowNumber, cells: nonEmpty, total_like: totalLike });
+        }
+        continue;
+      }
+    }
     const location = `${locationPrefix} ${sourceRow.rowNumber}`;
     for (const index of mappedValues) {
       if (cell(index).length > MAX_CELL_CHARS) fail('CELL_TOO_LARGE', `${location}: a mapped cell exceeds ${MAX_CELL_CHARS} characters`);
     }
-    const dateText = cell(mapping.columns.date);
+    for (const index of unmappedIndexes) {
+      if (cell(index) === '') continue;
+      const existing = unmappedContent.get(index);
+      if (existing === undefined) {
+        unmappedContent.set(index, { count: 1, first_row: sourceRow.rowNumber });
+      } else {
+        existing.count += 1;
+      }
+    }
+    if (dateText === '') fail('MISSING_DATE', `${location}: date is missing in the mapped column`);
     const dateDay = parseDateToDay(dateText, location);
-    const amountMinor = mapping.amount_mode === 'signed'
-      ? parseAmountToMinor(cell(mapping.columns.amount), decimalPlaces, `${location}, amount`)
-      : parseTwoColumnAmount(sourceRow, mapping, decimalPlaces, location, cell);
+    let amountMinor;
+    if (mapping.amount_mode === 'signed') {
+      const amountText = cell(mapping.columns.amount);
+      if (amountText === '') fail('MISSING_AMOUNT', `${location}: amount is missing in the mapped column`);
+      amountMinor = parseAmountToMinor(amountText, decimalPlaces, `${location}, amount`);
+    } else {
+      amountMinor = parseTwoColumnAmount(sourceRow, mapping, decimalPlaces, location, cell);
+    }
     const balanceText = mapping.columns.balance === null ? '' : cell(mapping.columns.balance);
     const balanceMinor = balanceText === ''
       ? null
@@ -281,7 +332,33 @@ function normalizeTableRows(tableFile, sheet, row, headers, mapping, decimalPlac
     }
   }
   if (rows.length === 0) fail('NO_DATA_ROWS', 'The selected table has a header but no data rows');
-  return { rows, header: headers };
+  for (const [index, stat] of unmappedContent) {
+    importFindings.push({
+      sheet: sheetLabel,
+      source_line: stat.first_row,
+      code: 'UNMAPPED_NONEMPTY_ROWS',
+      message:
+        `Column ${index + 1} ("${headers[index] || 'empty header'}") is not mapped. ${stat.count} non-empty `
+        + `cell(s) in transaction rows were not used; first at source row ${stat.first_row}. Review whether this `
+        + 'column contains information you need; no value was inferred.',
+    });
+  }
+  for (const skipped of skippedRows) {
+    const shown = skipped.cells.slice(0, 6).map(({ index, text }) =>
+      `${headers[index] || `column ${index + 1}`}: "${text.slice(0, 80)}"`).join('; ');
+    const more = skipped.cells.length > 6 ? '; ...' : '';
+    importFindings.push({
+      sheet: sheetLabel,
+      source_line: skipped.source_row,
+      code: 'UNMAPPED_NONEMPTY_ROWS',
+      message:
+        `Row ${skipped.source_row} was not used because it has no parseable mapped date/amount values`
+        + `${skipped.total_like ? ' and contains total-like text' : ''}. Non-empty cells: ${shown}${more}. `
+        + 'It may be a total, subtotal, note, or other non-transaction row; review the mapping and data range. '
+        + 'The content was surfaced here, not silently dropped.',
+    });
+  }
+  return { rows, header: headers, importFindings };
 }
 
 /**
@@ -337,7 +414,9 @@ export async function loadStatementFile(filePath, {
     }
     resolvedMapping = suggestions[0];
   }
-  const normalized = normalizeTableRows(tableFile, sheet, selected.row, selected.headers, resolvedMapping, decimalPlaces);
+  const normalized = normalizeTableRows(
+    tableFile, sheet, selected.row, selected.headers, resolvedMapping, decimalPlaces, side,
+  );
   return {
     filePath: tableFile.filePath,
     fileName: tableFile.fileName,
@@ -350,6 +429,7 @@ export async function loadStatementFile(filePath, {
     header: normalized.header,
     mapping: resolvedMapping,
     rows: normalized.rows,
+    importFindings: normalized.importFindings,
   };
 }
 

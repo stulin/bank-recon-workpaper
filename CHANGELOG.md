@@ -2,6 +2,32 @@
 
 All notable changes to `bank-recon-workpaper` are documented here.
 
+## [0.2.0] - 2026-12-29
+
+### Added
+
+- Dependency-free local XLSX reader (OOXML ZIP/OPC, shared and inline strings, numeric cells, cached formula values, Excel date styles, 1900/1904 date systems, merged headers, multiple worksheets) alongside the existing CSV support.
+- Deterministic header-row detection and side-aware column mapping for signed amounts, receipts/payments, and debit/credit pairs, with explicit mapping validation and no silent direction guessing.
+- Local demonstration workbench (`node ./bin/bank-recon-workpaper.mjs`) served on loopback only: CSV/XLSX upload or drag-and-drop, sample files, worksheet switching, mapping previews, browser-local mapping reuse, standard reconciliation display, quality hints, candidate evidence, and XLSX/JSON downloads. No CDN, telemetry, external fonts, or model calls.
+- Standard bank-to-book balance reconciliation using the four directions of unmatched items, plus a per-side opening-balance roll-forward (`Balance Reconciliation` worksheet). Missing balances remain `UNAVAILABLE`; no opening balance is assumed to be zero.
+- Optional account/entity, period start/end, currency label, and bank/book opening balances on `reconcile_bank_statements`. Period labels do not filter rows or matching.
+- Snapshot schema version 2 with strict validation of contextual inputs, expected closing balances, statement arithmetic, and roll-forward consistency. Version 1 snapshots remain explainable and exportable with an explicit legacy note.
+- Data-quality hints for opening roll-forward mismatches, exact same-side duplicate rows, dates outside the supplied period, one-sided amount direction, and non-empty unmapped columns or total-like rows. Missing dates/amounts and excess non-zero precision are explicit import errors (`MISSING_DATE`, `MISSING_AMOUNT`, `DECIMAL_PRECISION`); no row is silently fixed.
+- Evidence panel layers rule facts, matching context, `CANDIDATE_ONLY` causes, and human judgement; Chinese labels and explanations are shown alongside the original rule output.
+- Chinese quick-start/demo guide (`DEMO_GUIDE_zh.md`), sample-file notes (`examples/README.md`), and expanded tests (29 Node tests, including legacy v1 compatibility and independent seven-sheet XLSX validation).
+
+### Changed
+
+- XLSX workpapers now contain seven worksheets: Summary, Balance Reconciliation, Bank, GL, Matches, Unmatched, and Data Quality. The original indicative closing-balance bridge is retained but clearly labelled as a legacy diagnostic that assumes equal opening balances.
+- DSH tool output now includes the standard reconciliation statement and contextual inputs; input validation rejects incomplete period labels, invalid currency labels, and over-precision opening balances before creating output.
+- The local demo server validates every API call with a per-process token and strict CSP; uploaded temporary files are removed when the server closes.
+
+### Boundaries
+
+- Still local and deterministic: no network or model calls in the plugin runtime, no automated postings, approvals, or bank/ERP write-back. Output files are never overwritten.
+- A zero difference is arithmetic agreement on the stated basis, not an audit, assurance, or approval conclusion. Human review remains required.
+- Period labels are descriptive; no automatic period filtering, reclassification, or cut-off adjustment is performed.
+
 ## [0.1.2] - 2026-12-29
 
 ### Security

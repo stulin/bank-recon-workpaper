@@ -1,9 +1,10 @@
 // Original implementation for bank-recon-workpaper. See LICENSE.
 
 export const PACKAGE_NAME = 'bank-recon-workpaper';
-export const ENGINE_VERSION = '0.1.2';
+export const ENGINE_VERSION = '0.2.0';
 export const SNAPSHOT_FORMAT = 'bank-recon-workpaper-snapshot';
-export const SNAPSHOT_VERSION = 1;
+export const SNAPSHOT_VERSION = 2;
+export const SNAPSHOT_LEGACY_VERSIONS = [1];
 
 export const MAX_INPUT_BYTES = 20 * 1024 * 1024;
 export const MAX_CSV_BYTES = MAX_INPUT_BYTES;

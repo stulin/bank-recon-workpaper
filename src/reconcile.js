@@ -3,7 +3,8 @@
 import { fail } from './errors.js';
 import { MATCH_RULE, UNMATCHED_RULE, DISCLAIMER, REVIEW_NOTICE } from './constants.js';
 import { absMinor, formatMinor } from './decimal.js';
-import { dayToIso } from './dates.js';
+import { dayToIso, parseDateToDay } from './dates.js';
+import { buildBalanceReconciliation } from './balance.js';
 
 function paddedId(prefix, ordinal) {
   return `${prefix}${String(ordinal + 1).padStart(6, '0')}`;
@@ -91,6 +92,103 @@ function runningBalanceChecks(rows, sheet, decimalPlaces) {
     }
   }
   return { issues, checksPerformed, checksFailed: issues.length };
+}
+
+function duplicateExactRowIssues(rows, sheet) {
+  const seen = new Map();
+  const issues = [];
+  for (const row of rows) {
+    const key = JSON.stringify([
+      row.date_day,
+      row.amount_minor.toString(),
+      row.balance_minor === null ? null : row.balance_minor.toString(),
+      row.reference,
+      row.description,
+    ]);
+    const first = seen.get(key);
+    if (first === undefined) {
+      seen.set(key, row);
+      continue;
+    }
+    issues.push({
+      sheet,
+      source_line: row.source_line,
+      code: 'DUPLICATE_EXACT_ROW',
+      message:
+        `This row is identical to source row ${first.source_line} across date, signed amount, balance, reference, `
+        + 'and description. It may be a genuine repeated transaction or an accidental duplicate; review manually. '
+        + 'No row was removed.',
+    });
+  }
+  return issues;
+}
+
+function directionHintIssues(rows, sheet) {
+  if (rows.length === 0) return [];
+  let positive = 0;
+  let negative = 0;
+  let zero = 0;
+  for (const row of rows) {
+    if (row.amount_minor > 0n) positive += 1;
+    else if (row.amount_minor < 0n) negative += 1;
+    else zero += 1;
+  }
+  if (negative === 0 && positive > 0) {
+    return [{
+      sheet,
+      source_line: rows[0].source_line,
+      code: 'SIGN_OR_DIRECTION_HINT',
+      message:
+        `No negative amounts were found on this side (${positive} positive row(s), ${zero} zero row(s)). This can be `
+        + 'legitimate, for example a receipts-only extract, but confirm the amount column and the increase/decrease '
+        + 'or debit/credit direction mapping. No amount was changed.',
+    }];
+  }
+  if (positive === 0 && negative > 0) {
+    return [{
+      sheet,
+      source_line: rows[0].source_line,
+      code: 'SIGN_OR_DIRECTION_HINT',
+      message:
+        `No positive amounts were found on this side (${negative} negative row(s), ${zero} zero row(s)). This can be `
+        + 'legitimate, for example a payments-only extract, but confirm the amount column and the increase/decrease '
+        + 'or debit/credit direction mapping. No amount was changed.',
+    }];
+  }
+  return [];
+}
+
+function periodIssues(rows, sheet, startDay, endDay, periodStart, periodEnd) {
+  if (startDay === null || endDay === null) return [];
+  const issues = [];
+  for (const row of rows) {
+    if (row.date_day >= startDay && row.date_day <= endDay) continue;
+    issues.push({
+      sheet,
+      source_line: row.source_line,
+      code: 'DATE_OUTSIDE_PERIOD',
+      message:
+        `Date ${dayToIso(row.date_day)} is outside the supplied period ${periodStart} to ${periodEnd} (inclusive). `
+        + 'The row is still included in matching and balances; the period does not filter data. Review whether it '
+        + 'belongs in this period.',
+    });
+  }
+  return issues;
+}
+
+function openingMismatchIssue(rollForward, sheet, sourceLine, label) {
+  if (rollForward.status !== 'MISMATCH') return [];
+  return [{
+    sheet,
+    source_line: sourceLine,
+    code: 'OPENING_BALANCE_MISMATCH',
+    message:
+      `${label} opening balance plus movement does not tie to the reported closing balance: opening `
+      + `${rollForward.opening_balance} + movement ${rollForward.movement} = `
+      + `${rollForward.computed_closing_balance}, but the reported closing balance is `
+      + `${rollForward.reported_closing_balance} (difference computed minus reported: `
+      + `${rollForward.difference}). Review the opening balance, period scope, and closing balance. No data was changed.`,
+  }];
 }
 
 function mainAmount(record) {
@@ -211,22 +309,13 @@ export function reconcileStatements(bankRowsInput, ledgerRowsInput, options) {
 
   const bankMatchedMinor = sumMinor(pairs.map(([row]) => row.amount_minor));
   const bankMatchedGrossMinor = sumMinor(pairs.map(([row]) => absMinor(row.amount_minor)));
-  const bankUnmatchedMinor = sumMinor(
-    bankRows.filter(row => !bankMatch.has(row.id)).map(mainAmount),
-  );
-  const ledgerUnmatchedMinor = sumMinor(
-    ledgerRows.filter(row => !ledgerMatch.has(row.id)).map(mainAmount),
-  );
+  const bankUnmatchedRows = bankRows.filter(row => !bankMatch.has(row.id));
+  const ledgerUnmatchedRows = ledgerRows.filter(row => !ledgerMatch.has(row.id));
+  const bankUnmatchedMinor = sumMinor(bankUnmatchedRows.map(mainAmount));
+  const ledgerUnmatchedMinor = sumMinor(ledgerUnmatchedRows.map(mainAmount));
 
   const bankChecks = runningBalanceChecks(bankRows, 'Bank', decimalPlaces);
   const ledgerChecks = runningBalanceChecks(ledgerRows, 'GL', decimalPlaces);
-  const issues = [...bankChecks.issues, ...ledgerChecks.issues];
-  const quality = {
-    issue_count: issues.length,
-    balance_checks_performed: bankChecks.checksPerformed + ledgerChecks.checksPerformed,
-    balance_checks_failed: bankChecks.checksFailed + ledgerChecks.checksFailed,
-    issues,
-  };
 
   const bankClosing = bankRows.length > 0 ? bankRows[bankRows.length - 1].balance_minor : null;
   const ledgerClosing = ledgerRows.length > 0 ? ledgerRows[ledgerRows.length - 1].balance_minor : null;
@@ -266,6 +355,45 @@ export function reconcileStatements(bankRowsInput, ledgerRowsInput, options) {
     };
   }
 
+  const balanceReconciliation = buildBalanceReconciliation({
+    bankRows,
+    ledgerRows,
+    bankUnmatchedRows,
+    ledgerUnmatchedRows,
+    bankClosingMinor: bankClosing,
+    ledgerClosingMinor: ledgerClosing,
+    bankOpeningMinor: options.bankOpeningMinor ?? null,
+    ledgerOpeningMinor: options.ledgerOpeningMinor ?? null,
+    decimalPlaces,
+  });
+
+  const periodStart = options.periodStart ?? null;
+  const periodEnd = options.periodEnd ?? null;
+  const periodStartDay = periodStart === null ? null : parseDateToDay(periodStart, 'periodStart');
+  const periodEndDay = periodEnd === null ? null : parseDateToDay(periodEnd, 'periodEnd');
+  const issues = [
+    ...bankChecks.issues,
+    ...ledgerChecks.issues,
+    ...openingMismatchIssue(balanceReconciliation.roll_forward.bank, 'Bank', bankRows[0].source_line, 'Bank'),
+    ...openingMismatchIssue(balanceReconciliation.roll_forward.book, 'GL', ledgerRows[0].source_line, 'General ledger'),
+    ...duplicateExactRowIssues(bankRows, 'Bank'),
+    ...duplicateExactRowIssues(ledgerRows, 'GL'),
+    ...periodIssues(bankRows, 'Bank', periodStartDay, periodEndDay, periodStart, periodEnd),
+    ...periodIssues(ledgerRows, 'GL', periodStartDay, periodEndDay, periodStart, periodEnd),
+    ...directionHintIssues(bankRows, 'Bank'),
+    ...directionHintIssues(ledgerRows, 'GL'),
+  ];
+  issues.sort((a, b) =>
+    (a.sheet === 'Bank' ? 0 : 1) - (b.sheet === 'Bank' ? 0 : 1)
+    || a.source_line - b.source_line
+    || a.code.localeCompare(b.code));
+  const quality = {
+    issue_count: issues.length,
+    balance_checks_performed: bankChecks.checksPerformed + ledgerChecks.checksPerformed,
+    balance_checks_failed: bankChecks.checksFailed + ledgerChecks.checksFailed,
+    issues,
+  };
+
   return {
     counts: {
       bank_rows: bank.length,
@@ -284,6 +412,7 @@ export function reconcileStatements(bankRowsInput, ledgerRowsInput, options) {
     },
     quality,
     closing_proof: closingProof,
+    balance_reconciliation: balanceReconciliation,
     bank,
     ledger,
     matches,

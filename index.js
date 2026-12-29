@@ -78,12 +78,71 @@ const qualityPreviewItemSchema = {
   },
 };
 
+const rollForwardSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'opening_balance', 'movement', 'computed_closing_balance', 'reported_closing_balance', 'difference', 'status',
+  ],
+  properties: {
+    opening_balance: nullableString,
+    movement: { type: 'string' },
+    computed_closing_balance: nullableString,
+    reported_closing_balance: nullableString,
+    difference: nullableString,
+    status: { type: 'string', enum: ['TIES', 'MISMATCH', 'UNAVAILABLE'] },
+  },
+};
+
+const balanceReconciliationSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'basis', 'status', 'bank_statement_closing_balance',
+    'add_book_receipts_not_bank', 'less_book_payments_not_bank', 'adjusted_bank_balance',
+    'book_closing_balance', 'add_bank_receipts_not_book', 'less_bank_payments_not_book',
+    'adjusted_book_balance', 'difference', 'movements', 'roll_forward',
+  ],
+  properties: {
+    basis: { type: 'string' },
+    status: { type: 'string', enum: ['BALANCED', 'DIFFERENCE_DETECTED', 'UNAVAILABLE'] },
+    bank_statement_closing_balance: nullableString,
+    add_book_receipts_not_bank: { type: 'string' },
+    less_book_payments_not_bank: { type: 'string' },
+    adjusted_bank_balance: nullableString,
+    book_closing_balance: nullableString,
+    add_bank_receipts_not_book: { type: 'string' },
+    less_bank_payments_not_book: { type: 'string' },
+    adjusted_book_balance: nullableString,
+    difference: nullableString,
+    movements: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['bank_movement', 'book_movement'],
+      properties: {
+        bank_movement: { type: 'string' },
+        book_movement: { type: 'string' },
+      },
+    },
+    roll_forward: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['bank', 'book'],
+      properties: {
+        bank: rollForwardSchema,
+        book: rollForwardSchema,
+      },
+    },
+  },
+};
+
 const reconcileOutputSchema = {
   type: 'object',
   additionalProperties: false,
   required: [
     'run_id', 'created_at', 'workpaper_file', 'snapshot_file', 'inputs', 'counts', 'amounts',
-    'closing_proof', 'quality', 'unmatched_sample_ids', 'unmatched_sample_truncated', 'boundary', 'disclaimer',
+    'closing_proof', 'balance_reconciliation', 'quality', 'unmatched_sample_ids',
+    'unmatched_sample_truncated', 'boundary', 'disclaimer',
   ],
   properties: {
     run_id: { type: 'string' },
@@ -95,6 +154,8 @@ const reconcileOutputSchema = {
       additionalProperties: false,
       required: [
         'bank_file', 'ledger_file', 'bank_sha256', 'ledger_sha256', 'date_window_days', 'decimal_places',
+        'account_label', 'period_start', 'period_end', 'currency',
+        'bank_opening_balance', 'ledger_opening_balance',
       ],
       properties: {
         bank_file: { type: 'string' },
@@ -103,6 +164,12 @@ const reconcileOutputSchema = {
         ledger_sha256: { type: 'string' },
         date_window_days: { type: 'integer' },
         decimal_places: { type: 'integer' },
+        account_label: nullableString,
+        period_start: nullableString,
+        period_end: nullableString,
+        currency: nullableString,
+        bank_opening_balance: nullableString,
+        ledger_opening_balance: nullableString,
       },
     },
     counts: countsSchema,
@@ -140,6 +207,7 @@ const reconcileOutputSchema = {
         equal_opening_balances_assumed: { type: 'boolean' },
       },
     },
+    balance_reconciliation: balanceReconciliationSchema,
     quality: {
       type: 'object',
       additionalProperties: false,
@@ -269,14 +337,19 @@ const exportOutputSchema = {
 };
 
 function renderReconciliation(_args, value) {
-  const { counts, quality, closing_proof: proof } = value;
+  const { counts, quality, closing_proof: proof, balance_reconciliation: balance } = value;
   const lines = [
     `XLSX workpaper: ${value.workpaper_file}`,
     `Companion JSON snapshot: ${value.snapshot_file}`,
     `Run: ${value.run_id}`,
     `Rows: bank ${counts.bank_rows}, general ledger ${counts.ledger_rows}; matched pairs ${counts.matched_pairs}; `
       + `unmatched ${counts.unmatched_total} (bank ${counts.bank_unmatched}, ledger ${counts.ledger_unmatched}).`,
-    `Closing-balance indicator: ${proof.status}; difference: ${proof.difference === null ? 'not available' : proof.difference}.`,
+    `Standard bank reconciliation: ${balance.status}; difference: `
+      + `${balance.difference === null ? 'not available' : balance.difference}; adjusted bank `
+      + `${balance.adjusted_bank_balance ?? 'not available'}; adjusted book ${balance.adjusted_book_balance ?? 'not available'}.`,
+    `Opening-balance roll-forward: bank ${balance.roll_forward.bank.status}; book ${balance.roll_forward.book.status}.`,
+    `Legacy closing-balance indicator (assumes equal opening balances): ${proof.status}; difference: `
+      + `${proof.difference === null ? 'not available' : proof.difference}.`,
     `Data-quality findings: ${quality.issue_count}; running-balance checks performed ${quality.balance_checks_performed}, `
       + `failed ${quality.balance_checks_failed}.`,
   ];
@@ -332,7 +405,10 @@ const TOOL_DEFINITIONS = [
     description:
       'Compare a local bank statement with a local general-ledger extract (CSV or XLSX) by exact signed amount and an '
       + 'inclusive date window. XLSX inputs use deterministic header/column detection. Matches only 1:1 pairs. Writes a new XLSX workpaper and a companion JSON snapshot, then returns '
-      + 'bounded counts, summary amounts, quality findings, and sample unmatched IDs without statement descriptions. '
+      + 'It also builds a standard bank reconciliation statement and opening-balance roll-forward from optional '
+      + 'account, period, currency, and opening-balance labels; the period does not filter rows or matching. '
+      + 'Returns bounded counts, summary amounts, standard reconciliation status, quality findings, and sample '
+      + 'unmatched IDs without statement descriptions. '
       + 'Existing files are never overwritten. No network or model calls, automatic postings, approvals, or bank/ERP '
       + 'write-back; the output is for human review and is not an audit, assurance, or approval conclusion.',
     parameters: {
@@ -376,6 +452,43 @@ const TOOL_DEFINITIONS = [
           description:
             'Decimal places used by both files. Default 2. More non-zero fractional digits than this are rejected; '
             + 'no rounding is performed.',
+        },
+        account_label: {
+          type: 'string',
+          maxLength: 200,
+          description:
+            'Optional account/entity label shown on the standard reconciliation statement and stored in the snapshot. '
+            + 'It is descriptive metadata and does not affect matching.',
+        },
+        period_start: {
+          type: 'string',
+          description:
+            'Optional reporting period start date (YYYY-MM-DD). Supply together with period_end. The period labels the '
+            + 'statement and supports review checks; it does not filter rows or matching.',
+        },
+        period_end: {
+          type: 'string',
+          description:
+            'Optional reporting period end date (YYYY-MM-DD), inclusive. Must not be before period_start.',
+        },
+        currency: {
+          type: 'string',
+          pattern: '^[A-Za-z]{3}$',
+          description:
+            'Optional three-letter currency label such as CNY or USD, stored uppercase. No conversion or currency '
+            + 'validation is performed; both sides are still assumed to use the same currency.',
+        },
+        bank_opening_balance: {
+          type: 'string',
+          description:
+            'Optional bank opening balance as exact decimal text (for example "10000.00"). Never assumed to be zero '
+            + 'when omitted. Used only for the opening-balance roll-forward; no rounding is performed.',
+        },
+        ledger_opening_balance: {
+          type: 'string',
+          description:
+            'Optional book (general ledger) opening balance as exact decimal text. Never assumed to be zero when '
+            + 'omitted. Used only for the opening-balance roll-forward; no rounding is performed.',
         },
       },
     },
@@ -423,7 +536,7 @@ const TOOL_DEFINITIONS = [
     host: 'independent',
     description:
       'Rebuild a fresh XLSX workpaper from a local JSON snapshot written by this plugin, without changing the '
-      + 'comparison or rereading the original CSV files. Writes only to a new output path and never overwrites. '
+      + 'comparison or rereading the original source files. Writes only to a new output path and never overwrites. '
       + 'The result remains a human-review workpaper, not an audit, assurance, or approval conclusion.',
     parameters: {
       type: 'object',

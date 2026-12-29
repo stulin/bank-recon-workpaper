@@ -5,7 +5,6 @@ import { buildZip } from './zip.js';
 import {
   DISCLAIMER,
   REVIEW_NOTICE,
-  SNAPSHOT_VERSION,
 } from './constants.js';
 
 const STYLE = Object.freeze({
@@ -236,7 +235,13 @@ function summarySheet(snapshot) {
   kv(writer, 'Date window (calendar days)', `${snapshot.inputs.date_window_days} (inclusive)`);
   kv(writer, 'Decimal places', snapshot.inputs.decimal_places);
   kv(writer, 'Currency assumption', 'Same currency and decimal places on both sides');
-  kv(writer, 'Source row numbers', 'Physical CSV line numbers from the original files');
+  kv(writer, 'Account / entity', snapshot.inputs.account_label ?? 'Not provided');
+  kv(writer, 'Period start', snapshot.inputs.period_start ?? 'Not provided');
+  kv(writer, 'Period end', snapshot.inputs.period_end ?? 'Not provided');
+  kv(writer, 'Currency label', snapshot.inputs.currency ?? 'Not provided');
+  kv(writer, 'Bank opening balance', snapshot.inputs.bank_opening_balance ?? 'Not provided');
+  kv(writer, 'Book opening balance', snapshot.inputs.ledger_opening_balance ?? 'Not provided');
+  kv(writer, 'Source row numbers', 'Worksheet row numbers for XLSX; physical line numbers for CSV');
   writer.addRow([]);
 
   const c = snapshot.counts;
@@ -254,10 +259,52 @@ function summarySheet(snapshot) {
   writer.addRow([]);
 
   const proof = snapshot.closing_proof;
-  section(writer, 'Indicative closing-balance proof', merges, `A${writer.lastRow + 1}:C${writer.lastRow + 1}`);
   const amountOrText = value => value === null
     ? ['Not available', 's', STYLE.DEFAULT]
     : [value, 'n', STYLE.AMOUNT];
+  section(writer, 'Standard bank reconciliation statement', merges, `A${writer.lastRow + 1}:C${writer.lastRow + 1}`);
+  const standard = snapshot.balance_reconciliation;
+  const standardStatusText = {
+    BALANCED: 'Balanced on the stated basis; review still required',
+    DIFFERENCE_DETECTED: 'Difference detected; review required',
+    UNAVAILABLE: 'Not available (a closing balance is missing)',
+  };
+  if (standard === undefined) {
+    writer.addRow([[
+      'Not available: this snapshot uses legacy schema version 1 and did not record period, opening balances, or '
+      + 'the standard reconciliation. Re-run from the original source files to produce it.',
+      STYLE.NOTE,
+    ]], 30);
+    merges.push(`A${writer.lastRow}:C${writer.lastRow}`);
+  } else {
+    kv(writer, 'Bank statement closing balance', ...amountOrText(standard.bank_statement_closing_balance));
+    kv(writer, 'Add: book receipts not yet on bank statement', standard.add_book_receipts_not_bank, 'n', STYLE.AMOUNT);
+    kv(writer, 'Less: book payments not yet on bank statement', standard.less_book_payments_not_bank, 'n', STYLE.AMOUNT);
+    kv(writer, 'Adjusted bank balance', ...amountOrText(standard.adjusted_bank_balance));
+    kv(writer, 'Book (general ledger) closing balance', ...amountOrText(standard.book_closing_balance));
+    kv(writer, 'Add: bank receipts not yet in books', standard.add_bank_receipts_not_book, 'n', STYLE.AMOUNT);
+    kv(writer, 'Less: bank payments not yet in books', standard.less_bank_payments_not_book, 'n', STYLE.AMOUNT);
+    kv(writer, 'Adjusted book balance', ...amountOrText(standard.adjusted_book_balance));
+    kv(writer, 'Standard reconciliation difference (adjusted bank less adjusted book)',
+      ...amountOrText(standard.difference));
+    kv(writer, 'Standard reconciliation status', standardStatusText[standard.status], 's', STYLE.WRAP);
+    kv(writer, 'Bank opening roll-forward status', {
+      TIES: 'Opening + movement ties to reported closing',
+      MISMATCH: 'Opening + movement does not tie to reported closing',
+      UNAVAILABLE: 'Not available (opening or closing balance missing)',
+    }[standard.roll_forward.bank.status], 's', STYLE.WRAP);
+    kv(writer, 'Book opening roll-forward status', {
+      TIES: 'Opening + movement ties to reported closing',
+      MISMATCH: 'Opening + movement does not tie to reported closing',
+      UNAVAILABLE: 'Not available (opening or closing balance missing)',
+    }[standard.roll_forward.book.status], 's', STYLE.WRAP);
+    writer.addRow([[standard.basis, STYLE.NOTE]], 42);
+    merges.push(`A${writer.lastRow}:C${writer.lastRow}`);
+  }
+  writer.addRow([]);
+
+  section(writer, 'Legacy indicative closing-balance proof (assumes equal opening balances)',
+    merges, `A${writer.lastRow + 1}:C${writer.lastRow + 1}`);
   const statusText = {
     ZERO_DIFFERENCE_UNDER_ASSUMPTIONS: 'Zero difference under stated assumptions',
     DIFFERENCE_DETECTED: 'Difference detected; review required',
@@ -286,6 +333,7 @@ function summarySheet(snapshot) {
   section(writer, 'Scope, assumptions, and limitations', merges, `A${writer.lastRow + 1}:C${writer.lastRow + 1}`);
   const notes = [
     'Matching uses only exact signed amounts and an inclusive date window, one-to-one. No fuzzy matching, amount tolerance, split matching, many-to-one matching, reversal netting, or automatic journal entries are performed.',
+    'The standard bank reconciliation uses each side\'s final reported balance and the unmatched items from that matching result. Period labels do not filter rows or matching. Opening balances are not assumed to be zero; a missing opening or closing balance is reported as not available.',
     'The indicative closing-balance proof assumes the same currency and decimal places on both sides and equal opening balances. A zero difference is an arithmetic indicator only and is not an assurance opinion.',
     'Unmatched items may reflect timing, omissions, duplicates, reversed entries, amount or sign differences, or other causes. The review note and explanation tool provide candidate evidence, not conclusions.',
     REVIEW_NOTICE,
@@ -299,7 +347,7 @@ function summarySheet(snapshot) {
   }
   writer.addRow([]);
   writer.addRow(
-    [[`Generated by ${snapshot.engine.name} ${snapshot.engine.version}; snapshot schema ${SNAPSHOT_VERSION}. ${DISCLAIMER}`, STYLE.NOTE]],
+    [[`Generated by ${snapshot.engine.name} ${snapshot.engine.version}; snapshot schema ${snapshot.schema_version}. ${DISCLAIMER}`, STYLE.NOTE]],
     30,
   );
   merges.push(`A${writer.lastRow}:C${writer.lastRow}`);
@@ -476,7 +524,7 @@ function qualitySheet(snapshot) {
       ['—', STYLE.NOTE, 's'],
       ['—', STYLE.NOTE, 's'],
       ['NO_FINDINGS', STYLE.NOTE, 's'],
-      ['No running-balance continuity findings were produced by the checks actually performed.', STYLE.NOTE, 's'],
+      ['No data-quality findings were produced by the checks actually performed.', STYLE.NOTE, 's'],
     ]);
   } else {
     for (const issue of snapshot.quality.issues) {
@@ -488,6 +536,111 @@ function qualitySheet(snapshot) {
       ], estimatedRowHeight([issue.message], [110]));
     }
   }
+  return writer.toXml();
+}
+
+function reconciliationSheet(snapshot) {
+  const writer = new SheetWriter({
+    widths: [54, 20, 22, 20, 20, 22, 34],
+  });
+  writer.addRow([['Standard bank reconciliation statement', STYLE.TITLE]], 26);
+  writer.addRow([[
+    'Prepared for human review only. Arithmetic agreement on the stated basis is not an audit, assurance, or approval conclusion.',
+    STYLE.NOTE,
+  ]], 24);
+  writer.addRow([]);
+  const balance = snapshot.balance_reconciliation;
+  if (balance === undefined) {
+    writer.addRow([[
+      'Not available: this snapshot uses legacy schema version 1 and did not record period, opening balances, or '
+      + 'the standard reconciliation. Re-run from the original source files to produce it.',
+      STYLE.NOTE,
+    ]], 30);
+    return writer.toXml();
+  }
+  const inputs = snapshot.inputs;
+  const metadata = [
+    ['Account / entity', inputs.account_label ?? 'Not provided'],
+    ['Period start', inputs.period_start ?? 'Not provided'],
+    ['Period end', inputs.period_end ?? 'Not provided'],
+    ['Currency label (no conversion)', inputs.currency ?? 'Not provided'],
+    ['Period scope', 'Labels the statement only; all imported rows are used for matching and balances.'],
+  ];
+  for (const [label, value] of metadata) {
+    writer.addRow([[label, STYLE.LABEL], [value, STYLE.WRAP]]);
+  }
+  writer.addRow([]);
+  writer.addRow([
+    ['Statement line', STYLE.HEADER], ['Amount', STYLE.HEADER], ['Review basis', STYLE.WRAP],
+  ], 28);
+  const numeric = value => [value, STYLE.AMOUNT, 'n'];
+  const nullableAmount = value => value === null
+    ? ['Not available', STYLE.DEFAULT, 's']
+    : numeric(value);
+  const line = (label, amountCell, note) => writer.addRow([[label, STYLE.LABEL], amountCell, [note, STYLE.WRAP]]);
+  line('Bank statement closing balance', nullableAmount(balance.bank_statement_closing_balance),
+    'Final reported balance on the bank data rows.');
+  line('Add: book receipts not yet on bank statement', numeric(balance.add_book_receipts_not_bank),
+    'Positive general-ledger unmatched items (book receipts not yet recorded by the bank).');
+  line('Less: book payments not yet on bank statement', numeric(balance.less_book_payments_not_bank),
+    'Absolute value of negative general-ledger unmatched items (book payments not yet recorded by the bank).');
+  line('Adjusted bank balance', nullableAmount(balance.adjusted_bank_balance),
+    'Bank closing balance plus book receipts not yet on the bank statement less book payments not yet on it.');
+  writer.addRow([]);
+  line('Book (general ledger) closing balance', nullableAmount(balance.book_closing_balance),
+    'Final reported balance on the general-ledger data rows.');
+  line('Add: bank receipts not yet in books', numeric(balance.add_bank_receipts_not_book),
+    'Positive bank unmatched items (bank receipts not yet recorded in the books).');
+  line('Less: bank payments not yet in books', numeric(balance.less_bank_payments_not_book),
+    'Absolute value of negative bank unmatched items (bank payments not yet recorded in the books).');
+  line('Adjusted book balance', nullableAmount(balance.adjusted_book_balance),
+    'Book closing balance plus bank receipts not yet in books less bank payments not yet in books.');
+  writer.addRow([]);
+  line('Difference (adjusted bank less adjusted book)', nullableAmount(balance.difference),
+    'Zero means the two arithmetic bridges agree on the stated basis; it is not an assurance conclusion.');
+  const statusText = {
+    BALANCED: 'Balanced on the stated basis; review still required',
+    DIFFERENCE_DETECTED: 'Difference detected; review required',
+    UNAVAILABLE: 'Not available (a closing balance is missing)',
+  };
+  writer.addRow([['Standard reconciliation status', STYLE.LABEL], [statusText[balance.status], STYLE.WRAP]]);
+  writer.addRow([]);
+
+  writer.addRow([[`Opening-balance roll-forward (all imported rows; schema ${snapshot.schema_version})`, STYLE.HEADER]], 22);
+  writer.addRow([
+    ['Side', STYLE.HEADER], ['Opening balance', STYLE.HEADER],
+    ['Movement (all imported rows)', STYLE.HEADER], ['Opening + movement', STYLE.HEADER],
+    ['Reported closing balance', STYLE.HEADER], ['Difference (computed - reported)', STYLE.HEADER],
+    ['Roll-forward status', STYLE.HEADER],
+  ], 34);
+  const openingCell = value => value === null
+    ? ['Not provided', STYLE.DEFAULT, 's']
+    : numeric(value);
+  const rollStatusText = {
+    TIES: 'Ties',
+    MISMATCH: 'Does not tie; review required',
+    UNAVAILABLE: 'Not available',
+  };
+  for (const [side, label] of [['bank', 'Bank statement'], ['book', 'Book (general ledger)']]) {
+    const entry = balance.roll_forward[side];
+    writer.addRow([
+      [label, STYLE.LABEL],
+      openingCell(entry.opening_balance),
+      numeric(entry.movement),
+      nullableAmount(entry.computed_closing_balance),
+      nullableAmount(entry.reported_closing_balance),
+      nullableAmount(entry.difference),
+      [rollStatusText[entry.status],
+        entry.status === 'TIES' ? STYLE.GOOD : entry.status === 'MISMATCH' ? STYLE.WARN : STYLE.NOTE, 's'],
+    ]);
+  }
+  writer.addRow([]);
+  writer.addRow([[
+    'A missing opening balance is never treated as zero. Movement is the sum of all imported rows on that side; '
+    + 'the supplied period does not filter rows or matching. Negative movement is allowed.',
+    STYLE.NOTE,
+  ]], 28);
+  writer.addRow([[balance.basis, STYLE.NOTE]], 42);
   return writer.toXml();
 }
 
@@ -567,6 +720,7 @@ function appPropsXml() {
 export function buildXlsx(snapshot) {
   const sheets = [
     { name: 'Summary', xml: summarySheet(snapshot) },
+    { name: 'Balance Reconciliation', xml: reconciliationSheet(snapshot) },
     { name: 'Bank', xml: bankSheet(snapshot) },
     { name: 'GL', xml: ledgerSheet(snapshot) },
     { name: 'Matches', xml: matchesSheet(snapshot) },

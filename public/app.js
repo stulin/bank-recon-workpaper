@@ -5,9 +5,26 @@ const state = {
   files: { bank: null, ledger: null },
   busy: false,
   lastRun: null,
+  samplePrefill: false,
 };
 
 const SIDE_LABEL = { bank: '银行流水', ledger: '总账' };
+const SAMPLE_DEFAULTS = {
+  'account-label': '公开示例：某公司银行存款',
+  currency: 'CNY',
+  'period-start': '2026-03-01',
+  'period-end': '2026-03-31',
+  'bank-opening': '10000.00',
+  'ledger-opening': '10000.00',
+};
+const CONTEXT_FIELDS = {
+  'account-label': 'account_label',
+  currency: 'currency',
+  'period-start': 'period_start',
+  'period-end': 'period_end',
+  'bank-opening': 'bank_opening_balance',
+  'ledger-opening': 'ledger_opening_balance',
+};
 const MODE_LABEL = { signed: '单列带符号金额', two_column: '两列（增加 / 减少）' };
 const MAPPING_LABELS = {
   date: '日期',
@@ -22,6 +39,23 @@ const OPTIONAL_FIELDS = ['balance', 'reference', 'description'];
 const REQUIRED_FIELDS = {
   signed: ['date', 'amount'],
   two_column: ['date', 'increase', 'decrease'],
+};
+const QUALITY_LABELS = {
+  BALANCE_CONTINUITY: '连续余额断点',
+  OPENING_BALANCE_MISMATCH: '期初滚算不衔接',
+  DUPLICATE_EXACT_ROW: '完全重复行（可能重复，也可能真实发生）',
+  DATE_OUTSIDE_PERIOD: '日期超出所填期间',
+  SIGN_OR_DIRECTION_HINT: '金额方向提示',
+  UNMAPPED_NONEMPTY_ROWS: '未映射内容提示',
+};
+const CANDIDATE_LABELS = {
+  TIMING_WINDOW_CANDIDATE: '时间窗口候选',
+  BANK_FEE_OR_INTEREST_KEYWORD: '银行费用/利息关键词候选',
+  TIMING_KEYWORD: '未达项关键词候选',
+  SAME_AMOUNT_ALREADY_MATCHED: '同金额已匹配候选',
+  NO_UNMATCHED_SAME_AMOUNT_ON_OTHER_SIDE: '对方侧无同金额未匹配项',
+  SAME_AMOUNT_COUNTERPART_WITHIN_WINDOW: '窗口内存在同金额未匹配项（快照不一致）',
+  NO_RULE_MATCHED: '未命中确定性候选规则',
 };
 
 function escapeHtml(value) {
@@ -315,11 +349,32 @@ async function uploadFile(side, file) {
       headers: { 'Content-Type': 'application/octet-stream' },
       body: file,
     });
+    clearSampleDefaults();
     registerFile(side, response);
   } catch (error) {
     setSideStatus(side, '读取失败', 'error');
     showError(`${SIDE_LABEL[side]}文件加载失败：${error.message}`);
   }
+}
+
+function setSampleContextNote(visible) {
+  $('sample-context-note').classList.toggle('hidden', !visible);
+}
+
+function fillSampleDefaults() {
+  for (const [id, value] of Object.entries(SAMPLE_DEFAULTS)) $(id).value = value;
+  state.samplePrefill = true;
+  setSampleContextNote(true);
+}
+
+function clearSampleDefaults() {
+  if (state.samplePrefill) {
+    for (const [id, value] of Object.entries(SAMPLE_DEFAULTS)) {
+      if ($(id).value === value) $(id).value = '';
+    }
+    state.samplePrefill = false;
+  }
+  setSampleContextNote(false);
 }
 
 function updateRunState() {
@@ -381,18 +436,18 @@ function handleSheetChange(side, target) {
 }
 
 function renderSummary(data) {
-  const proof = data.closing_proof;
-  const diffText = proof.difference === null ? '不可用' : proof.difference;
-  const proofClass = proof.status === 'ZERO_DIFFERENCE_UNDER_ASSUMPTIONS'
+  const balance = data.balance_reconciliation;
+  const diffText = !balance || balance.difference === null ? '不可用' : balance.difference;
+  const proofClass = balance?.status === 'BALANCED'
     ? 'good'
-    : proof.status === 'DIFFERENCE_DETECTED' ? 'warn' : '';
-  const proofSub = proof.status === 'ZERO_DIFFERENCE_UNDER_ASSUMPTIONS'
-    ? '在所列假设下差额为零，不是审计结论'
-    : proof.status === 'DIFFERENCE_DETECTED' ? '存在差额，请人工复核' : '缺少期末余额，无法计算';
+    : balance?.status === 'DIFFERENCE_DETECTED' ? 'warn' : '';
+  const proofSub = balance?.status === 'BALANCED'
+    ? '在所列口径下调节一致，仍须人工复核'
+    : balance?.status === 'DIFFERENCE_DETECTED' ? '存在差额，请人工复核' : '缺少期末余额，调节表不可用';
   $('result-summary').innerHTML = `
     <div class="summary-tile good"><div class="label">一对一匹配对数</div><div class="value">${data.counts.matched_pairs}</div><div class="sub">银行 ${data.counts.bank_rows} 行 / 总账 ${data.counts.ledger_rows} 行</div></div>
     <div class="summary-tile"><div class="label">未匹配项总数</div><div class="value">${data.counts.unmatched_total}</div><div class="sub">银行 ${data.counts.bank_unmatched} / 总账 ${data.counts.ledger_unmatched}</div></div>
-    <div class="summary-tile ${proofClass}"><div class="label">指示性调整后差额</div><div class="value">${escapeHtml(diffText)}</div><div class="sub">${escapeHtml(proofSub)}</div></div>
+    <div class="summary-tile ${proofClass}"><div class="label">标准调节表差额</div><div class="value">${escapeHtml(diffText)}</div><div class="sub">${escapeHtml(proofSub)}</div></div>
     <div class="summary-tile"><div class="label">数据质量发现</div><div class="value">${data.quality?.issue_count ?? 0}</div><div class="sub">连续余额检查 ${data.quality?.balance_checks_performed ?? 0} 次，失败 ${data.quality?.balance_checks_failed ?? 0} 次</div></div>
   `;
   const bank = data.inputs?.bank_file ?? '';
@@ -403,6 +458,91 @@ function renderSummary(data) {
     <div class="meta-item"><strong>运行编号</strong>${escapeHtml(data.run_id)}</div>
     <div class="meta-item"><strong>生成时间（UTC）</strong>${escapeHtml(data.created_at)}</div>
     <div class="meta-item full"><strong>输出目录</strong><span class="path">${escapeHtml(data.output_directory ?? '')}</span></div>
+  `;
+}
+
+function amountOrUnavailable(value) {
+  return value === null || value === undefined ? '不可用' : value;
+}
+
+function balanceLine(label, value, className = '') {
+  const cls = className ? ` class="${className}"` : '';
+  return `<tr${cls}><td class="statement-label">${escapeHtml(label)}</td>`
+    + `<td class="amount-cell">${escapeHtml(amountOrUnavailable(value))}</td></tr>`;
+}
+
+function renderBalance(data) {
+  const balance = data.balance_reconciliation;
+  const target = $('result-balance');
+  if (!balance) {
+    target.innerHTML = '<div class="table-empty">此结果没有标准余额调节表数据。</div>';
+    return;
+  }
+  const inputs = data.inputs ?? {};
+  const statusInfo = {
+    BALANCED: { text: '在所列口径下调节一致（仍须复核）', cls: 'good' },
+    DIFFERENCE_DETECTED: { text: '存在差额，请人工复核', cls: 'warn' },
+    UNAVAILABLE: { text: '期末余额缺失，调节表不可用', cls: 'unavailable' },
+  }[balance.status] ?? { text: '状态未知', cls: 'unavailable' };
+  const period = inputs.period_start && inputs.period_end
+    ? `${inputs.period_start} 至 ${inputs.period_end}`
+    : '未提供';
+  const meta = [
+    ['账户 / 主体', inputs.account_label ?? '未提供'],
+    ['期间', period],
+    ['币种标签', inputs.currency ?? '未提供'],
+  ].map(([label, value]) => `<span>${escapeHtml(label)}：${escapeHtml(value)}</span>`).join('');
+  const statementRows = [
+    balanceLine('银行对账单期末余额', balance.bank_statement_closing_balance),
+    balanceLine('加：企业已收、银行未收（账面未匹配收款）', balance.add_book_receipts_not_bank),
+    balanceLine('减：企业已付、银行未付（账面未匹配付款）', balance.less_book_payments_not_bank),
+    balanceLine('调整后银行余额', balance.adjusted_bank_balance, 'statement-total'),
+    balanceLine('账面（总账）期末余额', balance.book_closing_balance),
+    balanceLine('加：银行已收、企业未收（银行未匹配收款）', balance.add_bank_receipts_not_book),
+    balanceLine('减：银行已付、企业未付（银行未匹配付款）', balance.less_bank_payments_not_book),
+    balanceLine('调整后账面余额', balance.adjusted_book_balance, 'statement-total'),
+    balanceLine('差额（调整后银行 - 调整后账面）', balance.difference, 'statement-diff'),
+  ].join('');
+
+  const rollStatus = {
+    TIES: '衔接一致',
+    MISMATCH: '不衔接，请复核',
+    UNAVAILABLE: '不可用（未提供期初或期末）',
+  };
+  const rollRow = (label, entry) => {
+    const opening = entry.opening_balance === null ? '未提供' : entry.opening_balance;
+    return `<tr class="rf-${entry.status.toLowerCase()}">`
+      + `<td class="rf-side">${escapeHtml(label)}</td>`
+      + `<td class="num">${escapeHtml(opening)}</td>`
+      + `<td class="num">${escapeHtml(entry.movement)}</td>`
+      + `<td class="num">${escapeHtml(amountOrUnavailable(entry.computed_closing_balance))}</td>`
+      + `<td class="num">${escapeHtml(amountOrUnavailable(entry.reported_closing_balance))}</td>`
+      + `<td class="num">${escapeHtml(amountOrUnavailable(entry.difference))}</td>`
+      + `<td class="rf-status">${escapeHtml(rollStatus[entry.status] ?? entry.status)}</td>`
+      + '</tr>';
+  };
+  const rollRows = rollRow('银行对账单', balance.roll_forward.bank) + rollRow('账面（总账）', balance.roll_forward.book);
+  target.innerHTML = `
+    <div class="balance-meta">${meta}</div>
+    <div class="balance-status-bar">
+      <span class="balance-status ${statusInfo.cls}">${escapeHtml(statusInfo.text)}</span>
+      <span class="section-hint">调整后银行 ${escapeHtml(amountOrUnavailable(balance.adjusted_bank_balance))} · 调整后账面 ${escapeHtml(amountOrUnavailable(balance.adjusted_book_balance))}</span>
+    </div>
+    <div class="table-scroll statement-scroll">
+      <table class="statement-table">
+        <thead><tr><th>项目</th><th class="amount-cell">金额（${escapeHtml(inputs.currency ?? '币种未提供')}）</th></tr></thead>
+        <tbody>${statementRows}</tbody>
+      </table>
+    </div>
+    <p class="balance-footnote">“加”为对方侧的正向未匹配项，“减”为对方侧负向未匹配项的绝对值；所有导入行参与，期间标签不筛选数据。调节表只做算术桥接，不是审计、鉴证或审批结论。</p>
+    <h4 class="balance-subhead">期初余额滚算（全部导入行）</h4>
+    <div class="table-scroll statement-scroll">
+      <table class="rollforward-table">
+        <thead><tr><th>侧别</th><th>期初余额</th><th>本期发生额</th><th>期初 + 发生额</th><th>报表期末余额</th><th>差异（计算值 - 报表值）</th><th>校验结果</th></tr></thead>
+        <tbody>${rollRows}</tbody>
+      </table>
+    </div>
+    <p class="balance-footnote">期初未填写不会按 0 处理；本期发生额为全部导入行合计。</p>
   `;
 }
 
@@ -436,7 +576,11 @@ function renderQuality(data) {
     return;
   }
   const shown = issues.slice(0, 80);
-  const items = shown.map(issue => `<li><strong>${escapeHtml(issue.sheet)} 第 ${escapeHtml(issue.source_line)} 行</strong> · ${escapeHtml(issue.code)} — ${escapeHtml(issue.message)}</li>`).join('');
+  const items = shown.map(issue => {
+    const label = QUALITY_LABELS[issue.code];
+    const codeLabel = label ? `${label}（${issue.code}）` : issue.code;
+    return `<li><strong>${escapeHtml(issue.sheet)} 第 ${escapeHtml(issue.source_line)} 行</strong> · ${escapeHtml(codeLabel)} — ${escapeHtml(issue.message)}</li>`;
+  }).join('');
   const more = issues.length > shown.length ? `<p class="section-hint">仅显示前 ${shown.length} 条，完整发现见底稿 Data Quality 工作表。</p>` : '';
   $('result-quality').innerHTML = `<ul class="quality-list">${items}</ul>${more}`;
 }
@@ -454,6 +598,7 @@ function renderResult(data) {
   $('result').classList.remove('hidden');
   $('explain-panel').classList.add('hidden');
   renderSummary(data);
+  renderBalance(data);
   renderUnmatched(data);
   renderQuality(data);
   renderDownloads(data);
@@ -478,6 +623,11 @@ async function runReconciliation() {
       date_window_days: Number($('date-window').value),
       decimal_places: Number($('decimal-places').value),
     };
+    for (const [id, key] of Object.entries(CONTEXT_FIELDS)) {
+      const value = $(id).value.trim();
+      if (value === '') continue;
+      payload[key] = key === 'currency' ? value.toUpperCase() : value;
+    }
     const data = await postJson('/api/run', payload);
     saveMapping('bank', bank);
     saveMapping('ledger', ledger);
@@ -525,13 +675,40 @@ async function downloadArtifact(kind) {
   }
 }
 
+function candidateChinese(candidate) {
+  const b = candidate.basis ?? {};
+  switch (candidate.rule_id) {
+    case 'TIMING_WINDOW_CANDIDATE':
+      return `最近的同金额对方未匹配项为 ${b.counterpart_item_id ?? '—'}（${b.counterpart_date ?? '—'}），相差 ${b.day_distance ?? '—'} 个日历日，超过当前 ${b.date_window_days ?? '—'} 天窗口。`;
+    case 'BANK_FEE_OR_INTEREST_KEYWORD':
+      return `摘要或参考号命中关键词“${b.matched_text ?? '—'}”。可能是银行已扣、账面未记，但措辞不是证据。`;
+    case 'TIMING_KEYWORD':
+      return `摘要或参考号命中关键词“${b.matched_text ?? '—'}”。可能是未达项，但措辞不是证据。`;
+    case 'SAME_AMOUNT_ALREADY_MATCHED':
+      return `对方侧有 ${b.matched_opposite_item_count ?? '—'} 笔同金额项目但已匹配（最近：${b.nearest_matched_item_id ?? '—'}，${b.nearest_matched_date ?? '—'}）。请检查重复或额外记录，这不是结论。`;
+    case 'NO_UNMATCHED_SAME_AMOUNT_ON_OTHER_SIDE':
+      return `对方侧没有同金额（${b.amount ?? '—'}）的未匹配项。可能漏记、金额或符号不同、重复或其他问题；均未确定。`;
+    case 'SAME_AMOUNT_COUNTERPART_WITHIN_WINDOW':
+      return '对方侧存在窗口内同金额未匹配项，与已存匹配结果不一致；建议从源文件重新生成底稿。';
+    case 'NO_RULE_MATCHED':
+      return '没有命中确定性候选规则，请复核源记录和两侧输入。';
+    default:
+      return candidate.possible_explanation ?? '';
+  }
+}
+
 function candidateHtml(candidate) {
   const basis = escapeHtml(JSON.stringify(candidate.basis ?? {}, null, 2));
   return `<div class="candidate">
-    <span class="rule">${escapeHtml(candidate.rank)}. ${escapeHtml(candidate.rule_id)}</span>
-    <span class="status-tag">${escapeHtml(candidate.status)}</span>
-    <p>${escapeHtml(candidate.possible_explanation)}</p>
-    <details><summary>查看规则与证据依据</summary><pre>${basis}</pre></details>
+    <div class="candidate-head">
+      <span class="rule">${escapeHtml(candidate.rank)}. ${escapeHtml(candidate.rule_id)}</span>
+      <span class="status-tag">${escapeHtml(candidate.status)}</span>
+    </div>
+    <p class="candidate-zh"><strong>${escapeHtml(CANDIDATE_LABELS[candidate.rule_id] ?? '候选原因')}：</strong>${escapeHtml(candidateChinese(candidate))}</p>
+    <details><summary>查看规则、原始说明与证据依据</summary>
+      <p class="candidate-en">${escapeHtml(candidate.possible_explanation)}</p>
+      <pre>${basis}</pre>
+    </details>
   </div>`;
 }
 
@@ -545,11 +722,43 @@ async function showExplanation(itemId) {
   try {
     const explanation = await postJson('/api/explain', { run_id: data.run_id, item_id: itemId });
     const item = explanation.item;
+    const context = explanation.matching_context;
+    const nearest = context.nearest_opposite_unmatched_same_amount;
     const candidates = explanation.candidate_causes.map(candidateHtml).join('');
+    const nearestText = nearest === null
+      ? '无'
+      : `${nearest.item_id} · ${nearest.date} · 相差 ${nearest.day_distance} 天`
+        + `${nearest.is_outside_configured_window ? '（超出窗口）' : '（窗口内）'} · 对方侧同金额未匹配项 ${nearest.candidate_count} 项`;
     $('explain-body').innerHTML = `
-      <p class="explain-meta">${escapeHtml(item.side === 'BANK' ? '银行侧' : '总账侧')} · 源行 ${escapeHtml(item.source_line)} · ${escapeHtml(item.date)} · 金额 ${escapeHtml(item.amount)} · ${escapeHtml(item.description || '无摘要')}</p>
+      <div class="evidence-grid">
+        <div class="evidence-card">
+          <h4>规则事实（来自已保存的项目与匹配结果）</h4>
+          <dl class="fact-list">
+            <dt>未匹配项</dt><dd>${escapeHtml(item.item_id)} · ${escapeHtml(item.side === 'BANK' ? '银行侧' : '总账侧')} · 源行 ${escapeHtml(item.source_line)}</dd>
+            <dt>日期</dt><dd>${escapeHtml(item.date)}</dd>
+            <dt>带符号金额</dt><dd>${escapeHtml(item.amount)}</dd>
+            <dt>参考号 / 凭证号</dt><dd>${escapeHtml(item.reference || '—')}</dd>
+            <dt>摘要</dt><dd>${escapeHtml(item.description || '—')}</dd>
+            <dt>未匹配规则</dt><dd><code>${escapeHtml(item.rule)}</code></dd>
+          </dl>
+        </div>
+        <div class="evidence-card">
+          <h4>匹配上下文（确定性规则的事实）</h4>
+          <dl class="fact-list">
+            <dt>金额要求</dt><dd>带符号金额完全一致（不支持金额容差）</dd>
+            <dt>日期窗口</dt><dd>±${escapeHtml(context.date_window_days)} 个日历日，含端点</dd>
+            <dt>配对方式</dt><dd>严格一对一（不支持拆单、合单、多对一）</dd>
+            <dt>小数位</dt><dd>${escapeHtml(context.decimal_places)}</dd>
+            <dt>最近同金额对方未匹配项</dt><dd>${escapeHtml(nearestText)}</dd>
+          </dl>
+        </div>
+      </div>
       <p class="explain-meta"><strong>以下内容均为 CANDIDATE_ONLY（候选原因），不是结论；requires_human_review = ${explanation.requires_human_review ? 'true' : 'false'}。</strong></p>
       ${candidates}
+      <div class="human-judgement">
+        <strong>人工判断</strong>
+        <p>规则只提供事实与候选方向，未认定原因。请核对原始凭证、银行与账面记录、期间归属后，由财务人员作出判断。系统不会自动调账、审批或写回。</p>
+      </div>
     `;
     panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (error) {
@@ -569,7 +778,8 @@ async function loadAllSamples() {
     ]);
     registerFile('bank', bank);
     registerFile('ledger', ledger);
-    setRunStatus('示例已加载：检查两侧映射后即可运行。', 'ok');
+    fillSampleDefaults();
+    setRunStatus('示例已加载：已填入示例期间与期初，检查两侧映射后即可运行。', 'ok');
   } catch (error) {
     showError(`加载示例失败：${error.message}`);
     setRunStatus('示例加载失败。', 'error');

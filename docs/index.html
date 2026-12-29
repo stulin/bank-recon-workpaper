@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>银行对账底稿 · DeepSeek Harness 插件</title>
-  <meta name="description" content="在 DeepSeek Harness 中，把本地银行流水与总账 CSV 转成可人工复核的 XLSX 底稿和 JSON 快照。确定性匹配，无网络、无模型调用、无自动调账。">
+  <meta name="description" content="在 DeepSeek Harness 或独立本地演示台中，把本地银行流水与总账 CSV/XLSX 转成可人工复核的 XLSX 底稿和 JSON 快照：确定性匹配、标准余额调节表、数据质量提示与候选证据。无网络、无模型调用、无自动调账。">
   <meta name="theme-color" content="#17365d">
   <meta property="og:title" content="银行对账底稿 · DeepSeek Harness 插件">
-  <meta property="og:description" content="本地 CSV → 精确匹配 → 可复核的 XLSX 底稿。">
+  <meta property="og:description" content="本地 CSV/XLSX → 精确匹配 → 标准余额调节表 → 可复核的 XLSX 底稿。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://stulin.github.io/bank-recon-workpaper/">
   <meta property="og:image" content="https://stulin.github.io/bank-recon-workpaper/preview.png">
@@ -320,10 +320,12 @@
         <p class="eyebrow"><img src="icon.svg" alt="" width="28" height="28"> DeepSeek Harness 插件</p>
         <h1>银行对账底稿</h1>
         <p class="subtitle">Bank reconciliation workpaper</p>
-        <p class="lede">读取本地银行流水和总账 CSV，按精确的带符号金额、含端点的日期窗口和一对一规则匹配，生成可人工复核的 XLSX 底稿与 JSON 快照。</p>
+        <p class="lede">读取本地银行流水和总账 CSV/XLSX，自动识别表头并在桌面演示台确认列映射，按精确的带符号金额、含端点的日期窗口和一对一规则匹配；生成含标准余额调节表、期初滚算、数据质量提示和候选证据的可复核 XLSX 底稿与 JSON 快照。</p>
         <div class="chips" aria-label="主要特点">
           <span>本地运行</span>
+          <span>CSV / Excel 映射</span>
           <span>确定性匹配</span>
+          <span>标准余额调节表</span>
           <span>无网络 / 模型调用</span>
           <span>MIT</span>
         </div>
@@ -332,7 +334,7 @@
           <a class="button" href="https://www.npmjs.com/package/bank-recon-workpaper" rel="noopener">npm 包</a>
           <a class="button" href="https://github.com/stulin/bank-recon-workpaper" rel="noopener">GitHub</a>
         </div>
-        <p class="version">v0.1.2 · 要求 DSH <code>^0.4.0-rc.1</code>（已在 0.4.0-rc.1 验证）</p>
+        <p class="version">本地免费阶段 v0.2.0 · 公开 npm 索引当前仍为 0.1.2，发布后切换 · 要求 DSH <code>^0.4.0-rc.1</code></p>
       </div>
 
       <aside class="hero-card" aria-label="样例输出摘要">
@@ -340,9 +342,9 @@
         <dl>
           <div><dt>匹配对</dt><dd>3</dd></div>
           <div><dt>未匹配项</dt><dd>5</dd></div>
-          <div><dt>调整后差额</dt><dd>0.00</dd></div>
+          <div><dt>标准调节表差额</dt><dd>0.00</dd></div>
         </dl>
-        <p class="footnote">零差异仅在所述假设下成立，不构成审计、鉴证或合规结论。</p>
+        <p class="footnote">样例标准调节表两侧调整后余额均为 11,324.50；零差异仅在所述口径下成立，不构成审计、鉴证或合规结论。</p>
       </aside>
     </div>
   </header>
@@ -354,15 +356,15 @@
       <div class="grid three">
         <article class="card">
           <h3>确定性规则</h3>
-          <p>金额符号和数值必须完全相等；日期差在含端点的窗口内；同一金额组内按稳定顺序只做一对一匹配。</p>
+          <p>金额符号和数值必须完全相等；日期差在含端点的窗口内；同一金额组内按稳定顺序只做一对一匹配。两列金额同时非零、负数或缺失会明确报错，不猜测方向。</p>
         </article>
         <article class="card">
           <h3>可复核输出</h3>
-          <p>六张工作表的 XLSX 底稿，保留源行号、规则 ID 和输入文件 SHA-256；同时写入带版本号的 JSON 快照。</p>
+          <p>七张工作表的 XLSX 底稿（含 Balance Reconciliation），保留源行号、规则 ID、输入 SHA-256、标准调节表与期初滚算；同时写入带版本号的 JSON 快照。</p>
         </article>
         <article class="card">
           <h3>本地与边界</h3>
-          <p>插件不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP；遵守当前 DSH 会话文件系统策略，已有文件永不覆盖。</p>
+          <p>插件与独立演示台都不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP；数据质量发现只是提示，不自动修复、不认定原因；已有文件永不覆盖。</p>
         </article>
       </div>
     </section>
@@ -372,10 +374,22 @@
       <h2>一份可以打开、筛选、复核的底稿</h2>
       <figure class="preview">
         <a href="preview.png" target="_blank" rel="noopener">
-          <img src="preview.png" alt="银行对账底稿示例 XLSX 的 Summary 工作表，显示匹配结果、指示性余额桥、数据质量检查与使用限制" loading="lazy">
+          <img src="preview.png" alt="银行对账底稿示例 XLSX 的 Summary 工作表，显示匹配结果、标准余额调节表摘要、数据质量检查与使用限制" loading="lazy">
         </a>
-        <figcaption>示例 Summary 工作表。XLSX 完整包含 Summary、Bank、GL、Matches、Unmatched 和 Data Quality 六张工作表；点击图片可查看大图。</figcaption>
+        <figcaption>示例 Summary 工作表。XLSX 完整包含 Summary、Balance Reconciliation、Bank、GL、Matches、Unmatched 和 Data Quality 七张工作表；点击图片可查看大图。旧版截图可能只显示六张表，以当前源码和样例为准。</figcaption>
       </figure>
+    </section>
+
+    <section id="demo" class="panel">
+      <p class="eyebrow">独立演示</p>
+      <h2>不安装 DSH，也能用浏览器看完整流程</h2>
+      <p>在项目根目录运行 <code>node .\bin\bank-recon-workpaper.mjs --open</code>，默认打开本机 <code>http://127.0.0.1:3217/</code>。</p>
+      <ol class="steps">
+        <li><div><strong>加载 Excel 示例</strong><span>页面自动填入公开示例的期间与期初，展示第 3 行表头、合并标题和两侧借贷两列方向。</span></div></li>
+        <li><div><strong>运行本地核对</strong><span>查看 3 对匹配、5 项未匹配、标准余额调节表（两侧调整后余额 11,324.50、差额 0.00）和期初滚算。</span></div></li>
+        <li><div><strong>打开候选证据</strong><span>区分规则事实、匹配上下文、CANDIDATE_ONLY 候选原因与人工判断；点击下载 XLSX 底稿和 JSON 快照。</span></div></li>
+      </ol>
+      <p class="note">服务只监听 loopback，页面不加载外部脚本、字体或 CDN。上传文件只在本机临时目录处理，服务器正常关闭时清理。完整中文脚本与常见问题见 <a href="https://github.com/stulin/bank-recon-workpaper/blob/main/DEMO_GUIDE_zh.md" rel="noopener">DEMO_GUIDE_zh.md</a>。</p>
     </section>
 
     <section id="install">
@@ -392,7 +406,7 @@
           <div><strong>安装并启用</strong><span>找到“Bank reconciliation workpaper / 银行对账底稿”，点击安装并立即启用；新建会话以加载三个工具。</span></div>
         </li>
       </ol>
-      <p class="note">当前索引安装来源为 npm 包 <code>bank-recon-workpaper@0.1.2</code>。其他安装方式和完整说明见 <a href="https://github.com/stulin/bank-recon-workpaper#安装" rel="noopener">README</a>。</p>
+      <p class="note">当前公开索引安装来源仍为 npm 包 <code>bank-recon-workpaper@0.1.2</code>；页面所述 0.2.0 功能是本地免费阶段待发布版本，发布后才会切换索引。其他安装方式和完整说明见 <a href="https://github.com/stulin/bank-recon-workpaper#安装" rel="noopener">README</a>。</p>
     </section>
 
     <section id="tools">
@@ -401,15 +415,15 @@
       <div class="grid three">
         <article class="card">
           <h3><code>reconcile_bank_statements</code></h3>
-          <p>比对两份 CSV，写入新的 XLSX 底稿和 JSON 快照，返回有限数量的未匹配样例 ID。</p>
+          <p>比对两份 CSV/XLSX，写入新的 7 表 XLSX 底稿和 JSON 快照，返回标准余额调节表、期初滚算、数据质量预览与有限数量的未匹配样例 ID。</p>
         </article>
         <article class="card">
           <h3><code>explain_unmatched_item</code></h3>
-          <p>返回单个未匹配项的确定性事实和候选原因；候选原因不是认定，也不会修改匹配结果。</p>
+          <p>返回单个未匹配项的规则事实、匹配上下文和候选原因；候选原因标记为 CANDIDATE_ONLY，不是认定，也不会修改匹配结果。</p>
         </article>
         <article class="card">
           <h3><code>export_reconciliation_workpaper</code></h3>
-          <p>从已有 JSON 快照重建新的 XLSX 底稿，不重新读取原始 CSV，也不覆盖已有文件。</p>
+          <p>从已有 JSON 快照重建新的 XLSX 底稿，不重新读取原始源文件，也不覆盖已有文件；旧 schema v1 快照仍可导出（标准调节表位置显示 legacy 说明）。</p>
         </article>
       </div>
     </section>
@@ -418,10 +432,10 @@
       <p class="eyebrow">边界</p>
       <h2>它是复核底稿，不是审计结论</h2>
       <ul>
-        <li>只接受 CSV；匹配要求带符号金额完全一致、日期差在含端点窗口内，并且只做一对一匹配。</li>
-        <li>不支持模糊匹配、金额容差、拆单/合单、多对一、多币种，也不做自动重分类。</li>
+        <li>只接受 CSV 和无宏 XLSX；匹配要求带符号金额完全一致、日期差在含端点窗口内，并且只做一对一匹配。</li>
+        <li>不支持模糊匹配、金额容差、拆单/合单、多对一、多币种换算、自动截止调整或自动重分类。</li>
         <li>插件不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP；不覆盖已有文件。</li>
-        <li>结果取决于输入文件；余额指标假设两边期初余额相等且币种、小数位一致。请安排合格人员复核。</li>
+        <li>结果取决于输入文件；标准调节表使用双方期末余额与四类未达方向，期初滚算用全部导入行且缺失期初不按 0 处理；两者都只是复核指标。数据质量提示不自动修正、不认定原因，请安排合格人员复核。</li>
       </ul>
       <p><a href="https://github.com/stulin/bank-recon-workpaper/blob/main/RESPONSIBLE_USE.md" rel="noopener">阅读完整责任使用说明 →</a></p>
     </section>
@@ -429,7 +443,7 @@
     <section id="english" class="panel">
       <p class="eyebrow">English</p>
       <h2>What it does</h2>
-      <p lang="en">A local-first DeepSeek Harness plugin that compares a bank-statement CSV with a general-ledger CSV using exact signed amounts and an inclusive date window. It writes a human-review XLSX workpaper and a companion JSON snapshot, with no network, model, posting, approval, or bank/ERP write-back calls. Every unmatched item stays a candidate for human review.</p>
+      <p lang="en">A local-first DeepSeek Harness plugin and standalone demo workbench that compares a bank statement with a general-ledger extract (CSV or XLSX) using exact signed amounts and an inclusive date window. It supports deterministic header detection and column mapping, writes a seven-sheet human-review XLSX workpaper (including a standard balance reconciliation and opening roll-forward), a companion JSON snapshot, review-only quality hints, and layered candidate evidence. It makes no network, model, posting, approval, or bank/ERP write-back calls. Every unmatched item stays a candidate for human review.</p>
       <p><a href="https://github.com/stulin/bank-recon-workpaper#english-in-brief" rel="noopener">Read the English brief →</a></p>
     </section>
   </main>

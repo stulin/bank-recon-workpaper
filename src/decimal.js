@@ -72,7 +72,7 @@ export function parseAmountToMinor(raw, decimalPlaces, location) {
   if (fractionPart.length > decimalPlaces) {
     const extra = fractionPart.slice(decimalPlaces);
     if (!/^0+$/u.test(extra)) {
-      fail('INVALID_AMOUNT',
+      fail('DECIMAL_PRECISION',
         `${location}: amount has more than ${decimalPlaces} decimal places and will not be rounded`);
     }
     fractionPart = fractionPart.slice(0, decimalPlaces);

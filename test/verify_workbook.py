@@ -17,7 +17,15 @@ def main() -> int:
         raise SystemExit("usage: verify_workbook.py <workbook.xlsx>")
     target = Path(sys.argv[1])
     workbook = load_workbook(target, data_only=False, read_only=False)
-    expected_sheets = ["Summary", "Bank", "GL", "Matches", "Unmatched", "Data Quality"]
+    expected_sheets = [
+        "Summary",
+        "Balance Reconciliation",
+        "Bank",
+        "GL",
+        "Matches",
+        "Unmatched",
+        "Data Quality",
+    ]
     assert workbook.sheetnames == expected_sheets, workbook.sheetnames
 
     formula_cells = []
@@ -40,12 +48,48 @@ def main() -> int:
         "Unmatched general ledger items",
         "Closing-balance indicator status",
         "Difference (adjusted bank less adjusted GL)",
+        "Standard reconciliation status",
+        "Standard reconciliation difference (adjusted bank less adjusted book)",
+        "Account / entity",
+        "Period start",
+        "Period end",
+        "Currency label",
+        "Bank opening balance",
+        "Book opening balance",
     ]:
         assert label in labels, f"missing Summary label: {label}"
     assert summary.cell(row=labels["Matched pairs (1:1)"], column=2).value == 3
     assert summary.cell(row=labels["Unmatched bank items"], column=2).value == 2
     assert summary.cell(row=labels["Unmatched general ledger items"], column=2).value == 3
     assert summary.cell(row=labels["Difference (adjusted bank less adjusted GL)"], column=2).value == 0
+    assert summary.cell(row=labels["Standard reconciliation status"], column=2).value == (
+        "Balanced on the stated basis; review still required"
+    )
+    assert summary.cell(
+        row=labels["Standard reconciliation difference (adjusted bank less adjusted book)"],
+        column=2,
+    ).value == 0
+
+    reconciliation = workbook["Balance Reconciliation"]
+    statement = {
+        reconciliation.cell(row=row, column=1).value: reconciliation.cell(row=row, column=2).value
+        for row in range(1, reconciliation.max_row + 1)
+    }
+    assert statement["Bank statement closing balance"] == 10954.5
+    assert statement["Add: book receipts not yet on bank statement"] == 500
+    assert statement["Less: book payments not yet on bank statement"] == 130
+    assert statement["Adjusted bank balance"] == 11324.5
+    assert statement["Book (general ledger) closing balance"] == 11419.5
+    assert statement["Add: bank receipts not yet in books"] == 0
+    assert statement["Less: bank payments not yet in books"] == 95
+    assert statement["Adjusted book balance"] == 11324.5
+    assert statement["Difference (adjusted bank less adjusted book)"] == 0
+    roll_forward_header = [
+        reconciliation.cell(row=row, column=1).value for row in range(1, reconciliation.max_row + 1)
+    ]
+    assert "Side" in roll_forward_header, "roll-forward header must be present"
+    assert "Bank statement" in roll_forward_header
+    assert "Book (general ledger)" in roll_forward_header
 
     bank = workbook["Bank"]
     assert bank.freeze_panes == "A2"

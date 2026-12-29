@@ -109,7 +109,7 @@ test('decimal parsing is fixed-point, strict, and deterministic', () => {
   assert.equal(formatMinor(123450n, 2), '1234.50');
   assert.equal(formatMinor(-1n, 2), '-0.01');
   assert.equal(formatMinor(0n, 0), '0');
-  assert.throws(() => parseAmountToMinor('0.001', 2, 'test'), expectInputError('INVALID_AMOUNT'));
+  assert.throws(() => parseAmountToMinor('0.001', 2, 'test'), expectInputError('DECIMAL_PRECISION'));
   assert.throws(() => parseAmountToMinor('1,23.00', 2, 'test'), expectInputError('INVALID_AMOUNT'));
   assert.throws(() => parseAmountToMinor('abc', 2, 'test'), expectInputError('INVALID_AMOUNT'));
   assert.throws(() => parseAmountToMinor('12', 7, 'test'), expectInputError('INVALID_DECIMAL_PLACES'));
@@ -195,6 +195,10 @@ test('sample reconciliation matches exact signed amounts and exposes timing evid
   assert.equal(snapshot.closing_proof.bank_adjusted_balance, '11049.50');
   assert.equal(snapshot.closing_proof.ledger_adjusted_balance, '11049.50');
   assert.equal(snapshot.closing_proof.difference, '0.00');
+  assert.equal(snapshot.schema_version, 2);
+  assert.equal(snapshot.balance_reconciliation.status, 'BALANCED');
+  assert.equal(snapshot.balance_reconciliation.difference, '0.00');
+  assert.equal(snapshot.balance_reconciliation.roll_forward.bank.status, 'UNAVAILABLE');
   assert.equal(snapshot.amounts.matched_net, '1049.50');
   assert.equal(snapshot.unmatched.find(item => item.item_id === 'B000005').amount, '-80.00');
 
@@ -233,6 +237,9 @@ test('matching never crosses signs and respects window boundaries', () => {
   assert.equal(result.unmatched[0].item_id, 'G000005');
   assert.equal(result.quality.balance_checks_performed, 0);
   assert.equal(result.closing_proof.status, 'UNAVAILABLE');
+  assert.equal(result.balance_reconciliation.status, 'UNAVAILABLE');
+  assert.equal(result.balance_reconciliation.difference, null);
+  assert.equal(result.balance_reconciliation.roll_forward.bank.status, 'UNAVAILABLE');
 });
 
 test('running-balance gaps are reported without changing deterministic matches', async () => {
@@ -257,7 +264,351 @@ test('running-balance gaps are reported without changing deterministic matches',
   assert.equal(snapshot.counts.matched_pairs, 2);
 });
 
-test('XLSX is a readable OPC ZIP with six sheets and no formulas for CSV text', async () => {
+test('standard bank reconciliation and opening roll-forward use fixed-point arithmetic', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-standard-'));
+  const workpaper = path.join(directory, 'standard.xlsx');
+  try {
+    const result = await runReconciliation({
+      bank_file: BANK_FILE,
+      ledger_file: LEDGER_FILE,
+      output_file: workpaper,
+      account_label: '  示例公司基本户  ',
+      period_start: '2026/03/01',
+      period_end: '2026-03-31',
+      currency: 'cny',
+      bank_opening_balance: '10000',
+      ledger_opening_balance: '10000.00',
+    });
+    const balance = result.balance_reconciliation;
+    assert.equal(balance.status, 'BALANCED');
+    assert.equal(balance.bank_statement_closing_balance, '10954.50');
+    assert.equal(balance.add_book_receipts_not_bank, '500.00');
+    assert.equal(balance.less_book_payments_not_bank, '130.00');
+    assert.equal(balance.adjusted_bank_balance, '11324.50');
+    assert.equal(balance.book_closing_balance, '11419.50');
+    assert.equal(balance.add_bank_receipts_not_book, '0.00');
+    assert.equal(balance.less_bank_payments_not_book, '95.00');
+    assert.equal(balance.adjusted_book_balance, '11324.50');
+    assert.equal(balance.difference, '0.00');
+    assert.equal(balance.movements.bank_movement, '954.50');
+    assert.equal(balance.movements.book_movement, '1419.50');
+    assert.deepEqual(balance.roll_forward.bank, {
+      opening_balance: '10000.00',
+      movement: '954.50',
+      computed_closing_balance: '10954.50',
+      reported_closing_balance: '10954.50',
+      difference: '0.00',
+      status: 'TIES',
+    });
+    assert.deepEqual(balance.roll_forward.book, {
+      opening_balance: '10000.00',
+      movement: '1419.50',
+      computed_closing_balance: '11419.50',
+      reported_closing_balance: '11419.50',
+      difference: '0.00',
+      status: 'TIES',
+    });
+    assert.equal(result.inputs.account_label, '示例公司基本户');
+    assert.equal(result.inputs.period_start, '2026-03-01');
+    assert.equal(result.inputs.period_end, '2026-03-31');
+    assert.equal(result.inputs.currency, 'CNY');
+    assert.equal(result.inputs.bank_opening_balance, '10000.00');
+    assert.equal(result.closing_proof.bank_adjusted_balance, '11049.50');
+
+    const snapshot = JSON.parse(await fs.readFile(result.snapshot_file, 'utf8'));
+    assert.equal(snapshot.schema_version, 2);
+    validateSnapshot(snapshot);
+    const entries = readZip(await fs.readFile(workpaper));
+    const workbook = entries.get('xl/workbook.xml').toString('utf8');
+    assert.ok(workbook.includes('name="Balance Reconciliation"'));
+    const sheet1 = entries.get('xl/worksheets/sheet1.xml').toString('utf8');
+    assert.ok(sheet1.includes('Standard bank reconciliation statement'));
+    assert.ok(sheet1.includes('11324.50'));
+    const sheet2 = entries.get('xl/worksheets/sheet2.xml').toString('utf8');
+    assert.ok(sheet2.includes('Standard bank reconciliation statement'));
+    assert.ok(sheet2.includes('11324.50'));
+    assert.ok(sheet2.includes('Book (general ledger)'));
+    assert.ok(sheet2.includes('示例公司基本户'));
+    assert.ok(sheet2.includes('Ties'));
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('missing opening balances stay unavailable and mismatched openings are flagged without changing the statement', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-opening-'));
+  try {
+    const first = await runReconciliation({
+      bank_file: BANK_FILE,
+      ledger_file: LEDGER_FILE,
+      output_file: path.join(directory, 'missing-opening.xlsx'),
+    });
+    assert.equal(first.inputs.bank_opening_balance, null);
+    assert.equal(first.inputs.ledger_opening_balance, null);
+    assert.equal(first.balance_reconciliation.status, 'BALANCED');
+    assert.equal(first.balance_reconciliation.difference, '0.00');
+    assert.equal(first.quality.issue_count, 0);
+    for (const side of ['bank', 'book']) {
+      const entry = first.balance_reconciliation.roll_forward[side];
+      assert.equal(entry.opening_balance, null);
+      assert.equal(entry.computed_closing_balance, null);
+      assert.equal(entry.difference, null);
+      assert.equal(entry.status, 'UNAVAILABLE');
+    }
+
+    const second = await runReconciliation({
+      bank_file: BANK_FILE,
+      ledger_file: LEDGER_FILE,
+      output_file: path.join(directory, 'mismatch.xlsx'),
+      bank_opening_balance: '10001.00',
+    });
+    assert.equal(second.balance_reconciliation.status, 'BALANCED');
+    assert.equal(second.balance_reconciliation.difference, '0.00');
+    assert.equal(second.balance_reconciliation.roll_forward.bank.status, 'MISMATCH');
+    assert.equal(second.balance_reconciliation.roll_forward.bank.computed_closing_balance, '10955.50');
+    assert.equal(second.balance_reconciliation.roll_forward.bank.difference, '1.00');
+    assert.equal(second.balance_reconciliation.roll_forward.book.status, 'UNAVAILABLE');
+    assert.equal(second.quality.issue_count, 1);
+    assert.equal(second.quality.preview[0].code, 'OPENING_BALANCE_MISMATCH');
+    assert.equal(second.quality.preview[0].sheet, 'Bank');
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('a missing closing balance makes the standard statement unavailable without inventing zero', async () => {
+  const bankReport = await loadStatement(BANK_FILE, { decimalPlaces: 2 });
+  const ledgerReport = await loadStatement(LEDGER_FILE, { decimalPlaces: 2 });
+  bankReport.rows[bankReport.rows.length - 1].balance_minor = null;
+  const snapshot = buildSnapshot({
+    bankReport,
+    ledgerReport,
+    options: { dateWindowDays: 3, decimalPlaces: 2 },
+    runId: FIXED_RUN_ID,
+    createdAt: FIXED_CREATED_AT,
+  });
+  const balance = snapshot.balance_reconciliation;
+  assert.equal(balance.status, 'UNAVAILABLE');
+  assert.equal(balance.bank_statement_closing_balance, null);
+  assert.equal(balance.adjusted_bank_balance, null);
+  assert.equal(balance.book_closing_balance, '11419.50');
+  assert.equal(balance.adjusted_book_balance, '11324.50');
+  assert.equal(balance.difference, null);
+  assert.equal(balance.roll_forward.bank.status, 'UNAVAILABLE');
+  assert.equal(balance.roll_forward.book.status, 'UNAVAILABLE');
+});
+
+test('standard reconciliation arguments are validated before any output is written', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-context-invalid-'));
+  const output = path.join(directory, 'should-not-exist.xlsx');
+  const snapshotFile = path.join(directory, 'should-not-exist.workpaper.json');
+  const base = { bank_file: BANK_FILE, ledger_file: LEDGER_FILE, output_file: output };
+  try {
+    await assert.rejects(runReconciliation({ ...base, period_start: '2026-03-01' }), expectInputError('INVALID_ARGS'));
+    await assert.rejects(
+      runReconciliation({ ...base, period_start: '2026-03-31', period_end: '2026-03-01' }),
+      expectInputError('INVALID_ARGS'),
+    );
+    await assert.rejects(
+      runReconciliation({ ...base, period_start: '2026-02-30', period_end: '2026-03-31' }),
+      expectInputError('INVALID_DATE'),
+    );
+    await assert.rejects(runReconciliation({ ...base, currency: 'cnyy' }), expectInputError('INVALID_CURRENCY'));
+    await assert.rejects(
+      runReconciliation({ ...base, bank_opening_balance: '10000.001' }),
+      expectInputError('DECIMAL_PRECISION'),
+    );
+    await assert.rejects(
+      runReconciliation({ ...base, account_label: '   ' }),
+      expectInputError('INVALID_ARGS'),
+    );
+    assert.equal(await pathExists(output), false);
+    assert.equal(await pathExists(snapshotFile), false);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('legacy v1 snapshots remain explainable and exportable without standard reconciliation data', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-legacy-'));
+  try {
+    const bankReport = await loadStatement(BANK_FILE, { decimalPlaces: 2 });
+    const ledgerReport = await loadStatement(LEDGER_FILE, { decimalPlaces: 2 });
+    const snapshot = buildSnapshot({
+      bankReport,
+      ledgerReport,
+      options: { dateWindowDays: 3, decimalPlaces: 2 },
+      runId: FIXED_RUN_ID,
+      createdAt: FIXED_CREATED_AT,
+    });
+    const legacy = structuredClone(snapshot);
+    legacy.schema_version = 1;
+    delete legacy.balance_reconciliation;
+    for (const key of [
+      'account_label', 'period_start', 'period_end', 'currency',
+      'bank_opening_balance', 'ledger_opening_balance',
+    ]) delete legacy.inputs[key];
+    validateSnapshot(legacy);
+
+    const explanation = buildItemExplanation(legacy, 'B000003');
+    assert.equal(explanation.requires_human_review, true);
+    assert.ok(explanation.candidate_causes.some(candidate => candidate.rule_id === 'BANK_FEE_OR_INTEREST_KEYWORD'));
+
+    const snapshotFile = path.join(directory, 'legacy.workpaper.json');
+    const outputFile = path.join(directory, 'legacy-export.xlsx');
+    await fs.writeFile(snapshotFile, JSON.stringify(legacy), 'utf8');
+    const exported = await exportWorkpaperFromArgs({
+      snapshot_file: snapshotFile,
+      output_file: outputFile,
+    });
+    assert.equal(exported.run_id, FIXED_RUN_ID);
+    assert.equal(await pathExists(outputFile), true);
+    const entries = readZip(await fs.readFile(outputFile));
+    const summaryXml = entries.get('xl/worksheets/sheet1.xml').toString('utf8');
+    assert.ok(summaryXml.includes('snapshot schema 1'));
+    const balanceXml = entries.get('xl/worksheets/sheet2.xml').toString('utf8');
+    assert.ok(balanceXml.includes('legacy schema version 1'));
+
+    const invalidLegacy = structuredClone(snapshot);
+    invalidLegacy.schema_version = 1;
+    assert.throws(() => validateSnapshot(invalidLegacy), expectInputError('INVALID_SNAPSHOT'));
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('data-quality hints cover duplicates, period scope, and one-sided direction without changing matching', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-quality-hints-'));
+  try {
+    const bank = path.join(directory, 'bank.csv');
+    const ledger = path.join(directory, 'ledger.csv');
+    await fs.writeFile(bank,
+      'date,amount,reference,description\n'
+      + '2026-03-01,100.00,B1,duplicate\n'
+      + '2026-03-01,100.00,B1,duplicate\n'
+      + '2026-02-28,5.00,B2,prior\n', 'utf8');
+    await fs.writeFile(ledger,
+      'date,amount,reference,description\n'
+      + '2026-03-01,100.00,G1,duplicate\n'
+      + '2026-02-28,5.00,G2,prior\n', 'utf8');
+    const bankReport = await loadStatementFile(bank, { side: 'bank', decimalPlaces: 2 });
+    const ledgerReport = await loadStatementFile(ledger, { side: 'ledger', decimalPlaces: 2 });
+    const snapshot = buildSnapshot({
+      bankReport,
+      ledgerReport,
+      options: {
+        dateWindowDays: 3,
+        decimalPlaces: 2,
+        periodStart: '2026-03-01',
+        periodEnd: '2026-03-31',
+      },
+      runId: FIXED_RUN_ID,
+      createdAt: FIXED_CREATED_AT,
+    });
+    const codes = snapshot.quality.issues.map(issue => [issue.sheet, issue.source_line, issue.code]);
+    assert.deepEqual(codes.filter(entry => entry[2] === 'DUPLICATE_EXACT_ROW'), [
+      ['Bank', 3, 'DUPLICATE_EXACT_ROW'],
+    ]);
+    assert.deepEqual(codes.filter(entry => entry[2] === 'DATE_OUTSIDE_PERIOD'), [
+      ['Bank', 4, 'DATE_OUTSIDE_PERIOD'],
+      ['GL', 3, 'DATE_OUTSIDE_PERIOD'],
+    ]);
+    assert.deepEqual(codes.filter(entry => entry[2] === 'SIGN_OR_DIRECTION_HINT'), [
+      ['Bank', 2, 'SIGN_OR_DIRECTION_HINT'],
+      ['GL', 2, 'SIGN_OR_DIRECTION_HINT'],
+    ]);
+    const duplicate = snapshot.quality.issues.find(issue => issue.code === 'DUPLICATE_EXACT_ROW');
+    assert.match(duplicate.message, /genuine repeated transaction or an accidental duplicate/u);
+    assert.match(duplicate.message, /No row was removed/u);
+    const outside = snapshot.quality.issues.find(issue => issue.code === 'DATE_OUTSIDE_PERIOD');
+    assert.match(outside.message, /still included in matching and balances/u);
+    assert.equal(snapshot.quality.issue_count, 5);
+    assert.equal(snapshot.quality.balance_checks_performed, 0);
+    assert.equal(snapshot.counts.matched_pairs, 2);
+    assert.equal(snapshot.counts.bank_rows, 3);
+    assert.equal(snapshot.counts.ledger_rows, 2);
+    assert.ok(snapshot.matches.some(match => match.bank_source_line === 4 && match.ledger_source_line === 3));
+    validateSnapshot(snapshot);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('unmapped columns and total-like rows are surfaced without being used as transactions', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-unmapped-'));
+  try {
+    const bank = path.join(directory, 'bank.csv');
+    const ledger = path.join(directory, 'ledger.csv');
+    await fs.writeFile(bank,
+      '交易日期,金额,流水号,摘要,备注,其他\n'
+      + '2026-03-01,100.00,B1,收款,手工备注,额外内容\n'
+      + '2026-03-02,200.00,B2,收款,,\n'
+      + '合计,,,合计行,,\n', 'utf8');
+    await fs.writeFile(ledger,
+      'date,amount,reference,description\n'
+      + '2026-03-01,100.00,G1,收款\n'
+      + '2026-03-02,-20.00,G2,付款\n', 'utf8');
+    const mapping = {
+      amount_mode: 'signed',
+      columns: { date: 0, amount: 1, increase: null, decrease: null, balance: null, reference: 2, description: 3 },
+    };
+    const bankReport = await loadStatementFile(bank, { side: 'bank', decimalPlaces: 2, mapping });
+    const ledgerReport = await loadStatementFile(ledger, { side: 'ledger', decimalPlaces: 2 });
+    assert.deepEqual(bankReport.rows.map(row => row.source_line), [2, 3]);
+    assert.equal(bankReport.importFindings.length, 3);
+    assert.ok(bankReport.importFindings.every(finding => finding.code === 'UNMAPPED_NONEMPTY_ROWS'));
+    const columnFindings = bankReport.importFindings.filter(finding => /is not mapped/u.test(finding.message));
+    assert.equal(columnFindings.length, 2);
+    assert.ok(columnFindings.some(finding => finding.message.includes('备注') && finding.message.includes('1 non-empty')));
+    const totalFinding = bankReport.importFindings.find(finding => /Row 4 was not used/u.test(finding.message));
+    assert.ok(totalFinding);
+    assert.match(totalFinding.message, /total-like/u);
+    assert.equal(totalFinding.source_line, 4);
+    const snapshot = buildSnapshot({
+      bankReport,
+      ledgerReport,
+      options: { dateWindowDays: 3, decimalPlaces: 2 },
+      runId: FIXED_RUN_ID,
+      createdAt: FIXED_CREATED_AT,
+    });
+    assert.equal(snapshot.counts.bank_rows, 2);
+    assert.equal(snapshot.counts.matched_pairs, 1);
+    assert.equal(snapshot.quality.issues.filter(issue => issue.code === 'UNMAPPED_NONEMPTY_ROWS').length, 3);
+    assert.equal(snapshot.quality.balance_checks_performed, 0);
+    assert.ok(snapshot.quality.issues.some(issue => issue.sheet === 'Bank' && issue.source_line === 4));
+    validateSnapshot(snapshot);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('import errors identify missing dates, missing amounts, excess precision, and ambiguous direction', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-quality-errors-'));
+  const cases = [
+    ['日期,金额\n2026-01-01,100.00\n,50.00\n', 'MISSING_DATE'],
+    ['日期,金额\n2026-01-01,\n', 'MISSING_AMOUNT'],
+    ['日期,收入,支出\n2026-01-01,,\n', 'MISSING_AMOUNT'],
+    ['日期,金额\n2026-01-01,1.001\n', 'DECIMAL_PRECISION'],
+    ['日期,收入,支出\n2026-01-01,-10,\n', 'INVALID_TWO_COLUMN_AMOUNT'],
+    ['日期,收入,支出\n2026-01-01,10,5\n', 'AMBIGUOUS_AMOUNT_DIRECTION'],
+  ];
+  try {
+    for (let index = 0; index < cases.length; index += 1) {
+      const file = path.join(directory, `case-${index}.csv`);
+      await fs.writeFile(file, cases[index][0], 'utf8');
+      for (const side of ['bank', 'ledger']) {
+        await assert.rejects(
+          loadStatementFile(file, { side, decimalPlaces: 2 }),
+          expectInputError(cases[index][1]),
+        );
+      }
+    }
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('XLSX is a readable OPC ZIP with seven sheets and no formulas for CSV text', async () => {
   const options = { dateWindowDays: 3, decimalPlaces: 2 };
   const bankReport = await loadStatement(BANK_FILE, { decimalPlaces: 2 });
   const ledgerReport = await loadStatement(LEDGER_FILE, { decimalPlaces: 2 });
@@ -273,15 +624,20 @@ test('XLSX is a readable OPC ZIP with six sheets and no formulas for CSV text', 
     'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml',
     'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml',
     'xl/worksheets/sheet4.xml', 'xl/worksheets/sheet5.xml', 'xl/worksheets/sheet6.xml',
+    'xl/worksheets/sheet7.xml',
   ]) assert.ok(entries.has(required), `missing ZIP part ${required}`);
-  const bankXml = entries.get('xl/worksheets/sheet2.xml').toString('utf8');
-  const ledgerXml = entries.get('xl/worksheets/sheet3.xml').toString('utf8');
+  const bankXml = entries.get('xl/worksheets/sheet3.xml').toString('utf8');
+  const ledgerXml = entries.get('xl/worksheets/sheet4.xml').toString('utf8');
   assert.ok(bankXml.includes('B000001'));
   assert.ok(ledgerXml.includes('=HYPERLINK(&quot;http://example.invalid&quot;,&quot;click&quot;)'));
   assert.ok(ledgerXml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(!ledgerXml.includes('<f>'), 'CSV-derived strings must never be formulas');
   assert.ok(!ledgerXml.includes('<f '), 'CSV-derived strings must never be formulas');
   assert.ok(entries.get('xl/worksheets/sheet1.xml').toString('utf8').includes('Zero difference under stated assumptions'));
+  const balanceXml = entries.get('xl/worksheets/sheet2.xml').toString('utf8');
+  assert.ok(balanceXml.includes('Standard bank reconciliation statement'));
+  assert.ok(balanceXml.includes('11,324.50') || balanceXml.includes('11324.50'));
+  assert.ok(balanceXml.includes('Not provided'));
 });
 
 test('XLSX inspection reads multiple sheets, merged headers, dates, and side-aware two-column mappings', async () => {
@@ -387,7 +743,7 @@ test('import rejects ambiguous, negative, malformed and incomplete mappings with
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-import-errors-'));
   const cases = [
     ['日期,收入,支出\n2026-01-01,10,5\n', 'AMBIGUOUS_AMOUNT_DIRECTION'],
-    ['日期,收入,支出\n2026-01-01,,\n', 'INVALID_AMOUNT'],
+    ['日期,收入,支出\n2026-01-01,,\n', 'MISSING_AMOUNT'],
     ['日期,收入,支出\n2026-01-01,-10,\n', 'INVALID_TWO_COLUMN_AMOUNT'],
   ];
   try {
@@ -784,6 +1140,12 @@ test('local demo server serves the UI and runs sample XLSX inputs through its lo
         ledger: { sheet_name: ledgerSheet.name, header_row: ledgerSheet.header_row, mapping: ledgerSheet.suggestions[0] },
         date_window_days: 3,
         decimal_places: 2,
+        account_label: '公开示例：某公司银行存款',
+        period_start: '2026-03-01',
+        period_end: '2026-03-31',
+        currency: 'CNY',
+        bank_opening_balance: '10000.00',
+        ledger_opening_balance: '10000.00',
       }),
     });
     assert.equal(runResponse.status, 200);
@@ -794,6 +1156,15 @@ test('local demo server serves the UI and runs sample XLSX inputs through its lo
     assert.equal(run.inputs.bank_file, 'bank-statement.xlsx');
     assert.equal(run.inputs.ledger_file, 'general-ledger.xlsx');
     assert.equal(run.unmatched.length, 5);
+    assert.equal(run.balance_reconciliation.status, 'BALANCED');
+    assert.equal(run.balance_reconciliation.difference, '0.00');
+    assert.equal(run.balance_reconciliation.adjusted_bank_balance, '11324.50');
+    assert.equal(run.balance_reconciliation.roll_forward.bank.status, 'TIES');
+    assert.equal(run.balance_reconciliation.roll_forward.book.status, 'TIES');
+    assert.equal(run.inputs.account_label, '公开示例：某公司银行存款');
+    assert.equal(run.inputs.period_start, '2026-03-01');
+    assert.equal(run.inputs.period_end, '2026-03-31');
+    assert.equal(run.inputs.currency, 'CNY');
     assert.equal(run.downloads.workpaper, `/api/download?run_id=${encodeURIComponent(run.run_id)}&kind=workpaper`);
 
     const download = await fetch(`${started.url}${run.downloads.workpaper.slice(1)}`, {
@@ -813,6 +1184,12 @@ test('local demo server serves the UI and runs sample XLSX inputs through its lo
     assert.equal(snapshot.inputs.ledger.file_name, 'general-ledger.xlsx');
     assert.equal(snapshot.inputs.bank.sheet_name, '银行流水');
     assert.equal(snapshot.inputs.ledger.mapping.amount_mode, 'two_column');
+    assert.equal(snapshot.schema_version, 2);
+    assert.equal(snapshot.inputs.account_label, '公开示例：某公司银行存款');
+    assert.equal(snapshot.inputs.period_start, '2026-03-01');
+    assert.equal(snapshot.inputs.currency, 'CNY');
+    assert.equal(snapshot.inputs.bank_opening_balance, '10000.00');
+    assert.equal(snapshot.balance_reconciliation.book_closing_balance, '11419.50');
 
     const explainResponse = await fetch(`${started.url}api/explain`, {
       method: 'POST',
@@ -855,7 +1232,19 @@ test('snapshot validation rejects malformed and internally inconsistent files', 
   const broken = structuredClone(snapshot);
   broken.matches[0].day_difference = 99;
   assert.throws(() => validateSnapshot(broken), expectInputError('INVALID_SNAPSHOT'));
+  const wrongBalance = structuredClone(snapshot);
+  wrongBalance.balance_reconciliation.adjusted_bank_balance = '11324.51';
+  assert.throws(() => validateSnapshot(wrongBalance), expectInputError('INVALID_SNAPSHOT'));
+  const wrongRollForward = structuredClone(snapshot);
+  wrongRollForward.balance_reconciliation.roll_forward.bank.status = 'MISMATCH';
+  assert.throws(() => validateSnapshot(wrongRollForward), expectInputError('INVALID_SNAPSHOT'));
+  const wrongMovement = structuredClone(snapshot);
+  wrongMovement.balance_reconciliation.movements.bank_movement = '954.51';
+  assert.throws(() => validateSnapshot(wrongMovement), expectInputError('INVALID_SNAPSHOT'));
+  const wrongPeriod = structuredClone(snapshot);
+  wrongPeriod.inputs.period_start = '2026-03-32';
+  assert.throws(() => validateSnapshot(wrongPeriod), expectInputError('INVALID_SNAPSHOT'));
   const unknown = structuredClone(snapshot);
-  unknown.schema_version = 2;
+  unknown.schema_version = 3;
   assert.throws(() => validateSnapshot(unknown), expectInputError('INVALID_SNAPSHOT'));
 });

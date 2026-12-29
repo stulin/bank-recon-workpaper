@@ -1,6 +1,6 @@
 # 银行对账底稿插件 · 手工测试指南
 
-本指南用于在 DSH 里亲手验证 `bank-recon-workpaper` 的全部接口。测试数据均为虚构数据。
+本指南用于在 DSH 里亲手验证 `bank-recon-workpaper` 的三个工具接口。测试数据均为虚构数据。独立本地演示台（不依赖 DSH）的完整流程、中文演示脚本与常见问题见 [DEMO_GUIDE_zh.md](../DEMO_GUIDE_zh.md)。
 
 > **路径约定**：本指南用 `<base_dir>` 代表**你自己的插件根目录**，也就是包含 `README.md`、`package.json`、`examples`、`manual-test` 的目录。复制 Agent 提示词前，请把其中的 `<base_dir>` 全部替换成你本机的实际绝对路径（不带尖括号）。`base_dir` 只是文档中的占位变量，**不是工具参数**，不要把它额外传给工具。
 >
@@ -18,11 +18,11 @@
 
 ## 一、支持哪些接口
 
-当前插件只向 DSH Agent 注册以下 **3 个本地 Host 工具**，不提供 HTTP/REST、MCP Server、前端页面或自动后台任务。
+当前插件向 DSH Agent 注册以下 **3 个本地 Host 工具**。插件另提供一个不依赖 DSH 的独立本地演示台（`node .\bin\bank-recon-workpaper.mjs`），但它不是第四个 DSH 工具；没有 MCP Server、云端接口或自动后台任务。
 
 | 工具 | 作用 | 必填参数 | 可选参数 | 主要返回 |
 |---|---|---|---|---|
-| `reconcile_bank_statements` | 核对两份 CSV，生成新 XLSX 和 JSON 快照 | `bank_file`、`ledger_file` | `output_file`、`date_window_days`、`decimal_places` | 计数、金额摘要、余额指标、数据质量、未匹配样本 ID、两个文件路径 |
+| `reconcile_bank_statements` | 核对两份 CSV/XLSX，生成新 XLSX 和 JSON 快照 | `bank_file`、`ledger_file` | `output_file`、`date_window_days`、`decimal_places`、`account_label`、`period_start`、`period_end`、`currency`、`bank_opening_balance`、`ledger_opening_balance` | 计数、金额摘要、标准余额调节表与期初滚算、旧指示性桥、数据质量、未匹配样本 ID、两个文件路径 |
 | `explain_unmatched_item` | 查询某条未匹配项的确定性事实和候选原因 | `snapshot_file`、`item_id` | `context` | 源行事实、最近同金额项目、候选规则列表、`requires_human_review` |
 | `export_reconciliation_workpaper` | 从已有 JSON 快照重新生成 XLSX | `snapshot_file`、`output_file` | 无 | 新底稿路径、同一 `run_id`、计数和边界声明 |
 
@@ -48,6 +48,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File $Reset
 | 文件 | 用途 |
 |---|---|
 | [examples/bank-statement.csv](../examples/bank-statement.csv) 与 [examples/general-ledger.csv](../examples/general-ledger.csv) | 基础成功案例：3 对匹配、5 条未匹配 |
+| [examples/bank-statement.xlsx](../examples/bank-statement.xlsx) 与 [examples/general-ledger.xlsx](../examples/general-ledger.xlsx) | Excel 样例：第 3 行表头、合并标题、借贷两列；结果与 CSV 样例一致（DSH 工具使用自动映射，手工映射请用本地演示台） |
 | [manual-test/cases/case-02-window-sign/bank.csv](cases/case-02-window-sign/bank.csv) 与 [ledger.csv](cases/case-02-window-sign/ledger.csv) | 日期窗口端点、日期超出窗口、金额符号相反 |
 | [manual-test/cases/case-03-balance-gap/bank.csv](cases/case-03-balance-gap/bank.csv) 与 [ledger.csv](cases/case-03-balance-gap/ledger.csv) | 余额连续异常，但交易金额仍能匹配 |
 | [manual-test/cases/case-04-invalid-amount/bank.csv](cases/case-04-invalid-amount/bank.csv) 与 [ledger.csv](cases/case-04-invalid-amount/ledger.csv) | 超过小数位的非零金额，应整体拒绝 |
@@ -65,7 +66,13 @@ ledger_file=<base_dir>\examples\general-ledger.csv
 output_file=<base_dir>\manual-test\out\case-r1-basic.xlsx
 date_window_days=3
 decimal_places=2
-执行后请原样列出 counts、amounts、quality.issue_count、closing_proof.status、difference 和两个输出路径。
+account_label=公开示例：某公司银行存款
+period_start=2026-03-01
+period_end=2026-03-31
+currency=CNY
+bank_opening_balance=10000.00
+ledger_opening_balance=10000.00
+执行后请原样列出 counts、amounts、quality.issue_count、balance_reconciliation.status 与 difference、balance_reconciliation.roll_forward 的状态、closing_proof.status 和两个输出路径。
 ```
 
 预期结果：
@@ -75,8 +82,9 @@ decimal_places=2
 - 匹配：`B000001→G000001`（0 天）、`B000002→G000002`（0 天）、`B000004→G000003`（2 天）。
 - 未匹配：`B000003、B000005、G000004、G000005、G000006`。
 - 数据质量：0 个发现；执行的连续余额检查 9 次，失败 0 次。
-- 调整后银行余额和总账余额均为 `11049.50`，差额 `0.00`；状态 `ZERO_DIFFERENCE_UNDER_ASSUMPTIONS`。
-- Excel 的 Summary 中“Closing-balance indicator status”显示 **Zero difference under stated assumptions**。
+- 标准余额调节表：两侧调整后余额均为 `11324.50`，差额 `0.00`，状态 `BALANCED`；期初滚算两侧均衔接（`TIES`）：银行 `10000.00 + 954.50 = 10954.50`，账面 `10000.00 + 1419.50 = 11419.50`。
+- 旧版指示性余额桥仍返回：两侧调整后余额 `11049.50`，差额 `0.00`，状态 `ZERO_DIFFERENCE_UNDER_ASSUMPTIONS`（假设两边期初相等，仅作 legacy 诊断）。
+- XLSX 含 7 张工作表；`Balance Reconciliation` 显示标准调节表与期初滚算，Summary 同时显示标准调节表摘要与 legacy 指示性桥。Summary 中“Standard reconciliation status”显示 **Balanced on the stated basis; review still required**，“Closing-balance indicator status”显示 **Zero difference under stated assumptions**。
 
 ### R2｜日期窗口端点 + 符号相反
 

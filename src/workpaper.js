@@ -8,11 +8,12 @@ import {
   MATCH_RULE,
   PACKAGE_NAME,
   REVIEW_NOTICE,
+  SNAPSHOT_LEGACY_VERSIONS,
   SNAPSHOT_FORMAT,
   SNAPSHOT_VERSION,
   UNMATCHED_RULE,
 } from './constants.js';
-import { AMOUNT_PATTERN } from './decimal.js';
+import { AMOUNT_PATTERN, formatMinor, parseAmountToMinor } from './decimal.js';
 import { dayToIso, parseDateToDay } from './dates.js';
 import { reconcileStatements } from './reconcile.js';
 import { normalizeMapping } from './columns.js';
@@ -187,11 +188,200 @@ function validateInputSource(input, label, expectedRows, scale) {
   integer(scale, `${label}.decimal_places`);
 }
 
+const DIMENSION_INPUT_KEYS = [
+  'account_label', 'period_start', 'period_end', 'currency',
+  'bank_opening_balance', 'ledger_opening_balance',
+];
+
+function validateDimensionInputs(inputs, decimalPlaces) {
+  for (const key of DIMENSION_INPUT_KEYS) {
+    check(Object.prototype.hasOwnProperty.call(inputs, key), `inputs.${key} is required for schema version 2`);
+  }
+  const account = inputs.account_label;
+  if (account !== null) {
+    nonEmptyText(account, 'inputs.account_label', 200);
+    check(account === account.trim(), 'inputs.account_label must not have leading or trailing whitespace');
+    check(!/[\u0000-\u001f\u007f]/u.test(account), 'inputs.account_label must not contain control characters');
+  }
+  const currency = inputs.currency;
+  if (currency !== null) {
+    check(typeof currency === 'string' && /^[A-Z]{3}$/u.test(currency),
+      'inputs.currency must be a three-letter uppercase currency code');
+  }
+  const periodStart = inputs.period_start;
+  const periodEnd = inputs.period_end;
+  check((periodStart === null) === (periodEnd === null),
+    'inputs.period_start and inputs.period_end must both be provided or both be null');
+  if (periodStart !== null) {
+    check(typeof periodStart === 'string' && DATE_PATTERN.test(periodStart), 'inputs.period_start must be YYYY-MM-DD');
+    check(typeof periodEnd === 'string' && DATE_PATTERN.test(periodEnd), 'inputs.period_end must be YYYY-MM-DD');
+    try {
+      parseDateToDay(periodStart, 'inputs.period_start');
+      parseDateToDay(periodEnd, 'inputs.period_end');
+    } catch {
+      bad('inputs period must contain valid calendar dates');
+    }
+    check(periodStart <= periodEnd, 'inputs.period_start must not be after inputs.period_end');
+  }
+  for (const key of ['bank_opening_balance', 'ledger_opening_balance']) {
+    if (inputs[key] !== null) canonicalAmount(inputs[key], decimalPlaces, `inputs.${key}`);
+  }
+}
+
+function canonicalMinor(value, decimalPlaces, label) {
+  canonicalAmount(value, decimalPlaces, label);
+  return parseAmountToMinor(value, decimalPlaces, label);
+}
+
+function expectedBalanceParts(raw, decimalPlaces) {
+  const sumRows = rows => rows.reduce(
+    (total, row, index) => total + canonicalMinor(row.amount, decimalPlaces, `row[${index}].amount`),
+    0n,
+  );
+  const splitUnmatched = side => {
+    let positive = 0n;
+    let negativeAbsolute = 0n;
+    for (const [index, item] of raw.unmatched.entries()) {
+      if (item.side !== side) continue;
+      const amount = canonicalMinor(item.amount, decimalPlaces, `unmatched[${index}].amount`);
+      if (amount > 0n) positive += amount;
+      if (amount < 0n) negativeAbsolute -= amount;
+    }
+    return { positive, negativeAbsolute };
+  };
+  const closingOf = rows => {
+    const last = rows[rows.length - 1];
+    return last.balance === null ? null : canonicalMinor(last.balance, decimalPlaces, 'closing balance');
+  };
+  const bankClosing = closingOf(raw.bank);
+  const bookClosing = closingOf(raw.ledger);
+  const bankUnmatched = splitUnmatched('BANK');
+  const bookUnmatched = splitUnmatched('LEDGER');
+  const bankMovement = sumRows(raw.bank);
+  const bookMovement = sumRows(raw.ledger);
+  const adjustedBank = bankClosing === null
+    ? null
+    : bankClosing + bookUnmatched.positive - bookUnmatched.negativeAbsolute;
+  const adjustedBook = bookClosing === null
+    ? null
+    : bookClosing + bankUnmatched.positive - bankUnmatched.negativeAbsolute;
+  let difference = null;
+  let status = 'UNAVAILABLE';
+  if (adjustedBank !== null && adjustedBook !== null) {
+    difference = adjustedBank - adjustedBook;
+    status = difference === 0n ? 'BALANCED' : 'DIFFERENCE_DETECTED';
+  }
+  return {
+    bankClosing,
+    bookClosing,
+    bankUnmatched,
+    bookUnmatched,
+    bankMovement,
+    bookMovement,
+    adjustedBank,
+    adjustedBook,
+    difference,
+    status,
+  };
+}
+
+function expectedAmountText(minor, decimalPlaces) {
+  return minor === null ? null : formatMinor(minor, decimalPlaces);
+}
+
+function validateRollForward(side, entry, openingText, movementMinor, closingMinor, decimalPlaces) {
+  const label = `balance_reconciliation.roll_forward.${side}`;
+  record(entry, label);
+  check(['TIES', 'MISMATCH', 'UNAVAILABLE'].includes(entry.status), `${label}.status is invalid`);
+  canonicalAmount(entry.opening_balance, decimalPlaces, `${label}.opening_balance`, true);
+  canonicalAmount(entry.movement, decimalPlaces, `${label}.movement`);
+  canonicalAmount(entry.computed_closing_balance, decimalPlaces, `${label}.computed_closing_balance`, true);
+  canonicalAmount(entry.reported_closing_balance, decimalPlaces, `${label}.reported_closing_balance`, true);
+  canonicalAmount(entry.difference, decimalPlaces, `${label}.difference`, true);
+  check(entry.opening_balance === openingText, `${label}.opening_balance does not agree with inputs`);
+  check(entry.movement === formatMinor(movementMinor, decimalPlaces),
+    `${label}.movement does not agree with the stored rows`);
+  check(entry.reported_closing_balance === expectedAmountText(closingMinor, decimalPlaces),
+    `${label}.reported_closing_balance does not agree with the final stored row`);
+  let computed = null;
+  let difference = null;
+  let status = 'UNAVAILABLE';
+  if (openingText !== null) {
+    computed = parseAmountToMinor(openingText, decimalPlaces, `${label}.opening_balance`) + movementMinor;
+    if (closingMinor !== null) {
+      difference = computed - closingMinor;
+      status = difference === 0n ? 'TIES' : 'MISMATCH';
+    }
+  }
+  check(entry.computed_closing_balance === expectedAmountText(computed, decimalPlaces),
+    `${label}.computed_closing_balance is inconsistent`);
+  check(entry.difference === expectedAmountText(difference, decimalPlaces), `${label}.difference is inconsistent`);
+  check(entry.status === status, `${label}.status is inconsistent with its balances`);
+}
+
+function validateBalanceReconciliation(balance, decimalPlaces, raw, inputs) {
+  record(balance, 'balance_reconciliation');
+  check(['BALANCED', 'DIFFERENCE_DETECTED', 'UNAVAILABLE'].includes(balance.status),
+    'balance_reconciliation.status is invalid');
+  nonEmptyText(balance.basis, 'balance_reconciliation.basis', 4_000);
+  for (const key of [
+    'bank_statement_closing_balance', 'adjusted_bank_balance', 'book_closing_balance',
+    'adjusted_book_balance', 'difference',
+  ]) canonicalAmount(balance[key], decimalPlaces, `balance_reconciliation.${key}`, true);
+  for (const key of [
+    'add_book_receipts_not_bank', 'less_book_payments_not_bank',
+    'add_bank_receipts_not_book', 'less_bank_payments_not_book',
+  ]) {
+    const value = canonicalMinor(balance[key], decimalPlaces, `balance_reconciliation.${key}`);
+    check(value >= 0n, `balance_reconciliation.${key} must be non-negative`);
+  }
+
+  const expected = expectedBalanceParts(raw, decimalPlaces);
+  check(balance.bank_statement_closing_balance === expectedAmountText(expected.bankClosing, decimalPlaces),
+    'balance_reconciliation bank closing balance does not agree with the final bank row');
+  check(balance.book_closing_balance === expectedAmountText(expected.bookClosing, decimalPlaces),
+    'balance_reconciliation book closing balance does not agree with the final ledger row');
+  check(balance.add_book_receipts_not_bank
+    === expectedAmountText(expected.bookUnmatched.positive, decimalPlaces),
+  'balance_reconciliation.add_book_receipts_not_bank is inconsistent');
+  check(balance.less_book_payments_not_bank
+    === expectedAmountText(expected.bookUnmatched.negativeAbsolute, decimalPlaces),
+  'balance_reconciliation.less_book_payments_not_bank is inconsistent');
+  check(balance.add_bank_receipts_not_book
+    === expectedAmountText(expected.bankUnmatched.positive, decimalPlaces),
+  'balance_reconciliation.add_bank_receipts_not_book is inconsistent');
+  check(balance.less_bank_payments_not_book
+    === expectedAmountText(expected.bankUnmatched.negativeAbsolute, decimalPlaces),
+  'balance_reconciliation.less_bank_payments_not_book is inconsistent');
+  check(balance.adjusted_bank_balance === expectedAmountText(expected.adjustedBank, decimalPlaces),
+    'balance_reconciliation.adjusted_bank_balance is inconsistent');
+  check(balance.adjusted_book_balance === expectedAmountText(expected.adjustedBook, decimalPlaces),
+    'balance_reconciliation.adjusted_book_balance is inconsistent');
+  check(balance.difference === expectedAmountText(expected.difference, decimalPlaces),
+    'balance_reconciliation.difference is inconsistent');
+  check(balance.status === expected.status, 'balance_reconciliation.status is inconsistent');
+
+  const movements = record(balance.movements, 'balance_reconciliation.movements');
+  canonicalAmount(movements.bank_movement, decimalPlaces, 'balance_reconciliation.movements.bank_movement');
+  canonicalAmount(movements.book_movement, decimalPlaces, 'balance_reconciliation.movements.book_movement');
+  check(movements.bank_movement === formatMinor(expected.bankMovement, decimalPlaces),
+    'balance_reconciliation.movements.bank_movement is inconsistent');
+  check(movements.book_movement === formatMinor(expected.bookMovement, decimalPlaces),
+    'balance_reconciliation.movements.book_movement is inconsistent');
+
+  const rollForward = record(balance.roll_forward, 'balance_reconciliation.roll_forward');
+  validateRollForward('bank', rollForward.bank, inputs.bank_opening_balance,
+    expected.bankMovement, expected.bankClosing, decimalPlaces);
+  validateRollForward('book', rollForward.book, inputs.ledger_opening_balance,
+    expected.bookMovement, expected.bookClosing, decimalPlaces);
+}
+
 /** Assert that a parsed JSON value has the exact shape and internal consistency this plugin writes. */
 export function validateSnapshot(raw) {
   record(raw, 'snapshot');
   check(raw.format === SNAPSHOT_FORMAT, `format must be ${SNAPSHOT_FORMAT}`);
-  check(raw.schema_version === SNAPSHOT_VERSION, `schema_version must be ${SNAPSHOT_VERSION}`);
+  check(raw.schema_version === SNAPSHOT_VERSION || SNAPSHOT_LEGACY_VERSIONS.includes(raw.schema_version),
+    `schema_version must be ${SNAPSHOT_VERSION} or a supported legacy version`);
   check(typeof raw.run_id === 'string' && RUN_ID_PATTERN.test(raw.run_id), 'run_id is invalid');
   check(typeof raw.created_at === 'string', 'created_at must be an ISO UTC timestamp');
   let resolvedCreatedAt;
@@ -212,6 +402,15 @@ export function validateSnapshot(raw) {
   check(dateWindowDays <= 366, 'inputs.date_window_days exceeds 366');
   check(decimalPlaces <= 6, 'inputs.decimal_places exceeds 6');
   nonEmptyText(inputs.currency_assumption, 'inputs.currency_assumption', 500);
+  if (raw.schema_version === SNAPSHOT_VERSION) {
+    validateDimensionInputs(inputs, decimalPlaces);
+  } else {
+    for (const key of DIMENSION_INPUT_KEYS) {
+      check(inputs[key] === undefined, `inputs.${key} is not part of legacy schema version ${raw.schema_version}`);
+    }
+    check(raw.balance_reconciliation === undefined,
+      `balance_reconciliation is not part of legacy schema version ${raw.schema_version}`);
+  }
 
   check(Array.isArray(raw.bank), 'bank must be an array');
   check(Array.isArray(raw.ledger), 'ledger must be an array');
@@ -343,6 +542,10 @@ export function validateSnapshot(raw) {
       'available closing proof must carry adjusted balances and a difference');
   }
 
+  if (raw.schema_version === SNAPSHOT_VERSION) {
+    validateBalanceReconciliation(raw.balance_reconciliation, decimalPlaces, raw, inputs);
+  }
+
   const quality = record(raw.quality, 'quality');
   check(Array.isArray(quality.issues), 'quality.issues must be an array');
   integer(quality.issue_count, 'quality.issue_count', 0);
@@ -366,6 +569,19 @@ export function validateSnapshot(raw) {
 /** Build the complete local snapshot from two loaded source reports. */
 export function buildSnapshot({ bankReport, ledgerReport, options, runId, createdAt }) {
   const body = reconcileStatements(bankReport.rows, ledgerReport.rows, options);
+  const importIssues = [
+    ...(bankReport.importFindings ?? []),
+    ...(ledgerReport.importFindings ?? []),
+  ];
+  if (importIssues.length > 0) {
+    const merged = [...body.quality.issues, ...importIssues];
+    merged.sort((a, b) =>
+      (a.sheet === 'Bank' ? 0 : 1) - (b.sheet === 'Bank' ? 0 : 1)
+      || a.source_line - b.source_line
+      || a.code.localeCompare(b.code));
+    body.quality.issues = merged;
+    body.quality.issue_count = merged.length;
+  }
   const source = report => ({
     file_name: report.fileName,
     sha256: report.sha256,
@@ -392,6 +608,16 @@ export function buildSnapshot({ bankReport, ledgerReport, options, runId, create
       date_window_days: options.dateWindowDays,
       decimal_places: options.decimalPlaces,
       currency_assumption: 'Same currency and decimal places on both sides are assumed; no currency conversion is performed.',
+      account_label: options.accountLabel ?? null,
+      period_start: options.periodStart ?? null,
+      period_end: options.periodEnd ?? null,
+      currency: options.currency ?? null,
+      bank_opening_balance: options.bankOpeningMinor === null || options.bankOpeningMinor === undefined
+        ? null
+        : formatMinor(options.bankOpeningMinor, options.decimalPlaces),
+      ledger_opening_balance: options.ledgerOpeningMinor === null || options.ledgerOpeningMinor === undefined
+        ? null
+        : formatMinor(options.ledgerOpeningMinor, options.decimalPlaces),
     },
     ...body,
   };

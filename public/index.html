@@ -113,6 +113,43 @@
       </div>
     </section>
 
+    <section class="card options-card context-card" aria-label="期间与期初">
+      <div class="options-head">
+        <div>
+          <p class="eyebrow">CONTEXT</p>
+          <h2>期间与期初（可选）</h2>
+        </div>
+        <span class="context-note hidden" id="sample-context-note">已填入公开示例参数，可自行修改</span>
+      </div>
+      <div class="field-grid context-grid">
+        <div class="field">
+          <label for="account-label">账户 / 主体</label>
+          <input id="account-label" type="text" maxlength="200" placeholder="如：某公司基本户">
+        </div>
+        <div class="field">
+          <label for="currency">币种标签</label>
+          <input id="currency" type="text" maxlength="3" placeholder="CNY" autocapitalize="characters" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="period-start">期间开始</label>
+          <input id="period-start" type="date">
+        </div>
+        <div class="field">
+          <label for="period-end">期间结束</label>
+          <input id="period-end" type="date">
+        </div>
+        <div class="field">
+          <label for="bank-opening">银行期初余额</label>
+          <input id="bank-opening" type="text" inputmode="decimal" placeholder="如：10000.00" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="ledger-opening">账面期初余额</label>
+          <input id="ledger-opening" type="text" inputmode="decimal" placeholder="如：10000.00" autocomplete="off">
+        </div>
+        <p class="field-note full">期间只用于标注和复核检查，不会筛选数据或改变匹配。期初留空不会按 0 处理；填写后用于“期初 + 本期发生额 = 期末余额”的滚算校验。币种只作标签，不做汇率换算。</p>
+      </div>
+    </section>
+
     <section class="card result-card hidden" id="result" aria-live="polite">
       <div class="result-head">
         <div>
@@ -124,12 +161,18 @@
       <div id="result-summary" class="summary-grid"></div>
       <div id="result-meta" class="meta-grid"></div>
       <div class="result-section">
+        <h3>银行存款余额调节表</h3>
+        <p class="section-hint">标准“银行对账单—账面”余额调节口径；所有导入行参与，期间标签不筛选数据。</p>
+        <div id="result-balance"></div>
+      </div>
+      <div class="result-section">
         <h3>未匹配项</h3>
         <p class="section-hint">下方是可点击的未匹配项。候选原因只展示规则证据（CANDIDATE_ONLY），不是原因认定。</p>
         <div id="result-unmatched"></div>
       </div>
       <div class="result-section">
         <h3>数据质量发现</h3>
+        <p class="section-hint">以下都是复核提示，不会自动修正输入，也不代表原因已确定。</p>
         <div id="result-quality"></div>
       </div>
       <div class="result-section">

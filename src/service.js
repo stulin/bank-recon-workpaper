@@ -2,6 +2,8 @@
 
 import { fail } from './errors.js';
 import { MAX_DECIMAL_PLACES, MAX_DATE_WINDOW_DAYS, MAX_PREVIEW_IDS } from './constants.js';
+import { parseAmountToMinor } from './decimal.js';
+import { dayToIso, parseDateToDay } from './dates.js';
 import { buildItemExplanation } from './reconcile.js';
 import {
   abortCheck,
@@ -58,7 +60,11 @@ function integerOption(args, key, fallback, minimum, maximum) {
 
 function parseReconcileArgs(rawArgs) {
   const args = argsRecord(rawArgs);
-  assertKnownArgs(args, new Set(['bank_file', 'ledger_file', 'output_file', 'date_window_days', 'decimal_places']));
+  assertKnownArgs(args, new Set([
+    'bank_file', 'ledger_file', 'output_file', 'date_window_days', 'decimal_places',
+    'account_label', 'period_start', 'period_end', 'currency',
+    'bank_opening_balance', 'ledger_opening_balance',
+  ]));
   const bankFile = localInputPath(requiredString(args, 'bank_file'), 'bank_file');
   const ledgerFile = localInputPath(requiredString(args, 'ledger_file'), 'ledger_file');
   if (samePath(bankFile, ledgerFile)) {
@@ -68,7 +74,66 @@ function parseReconcileArgs(rawArgs) {
   const outputFile = rawOutput === undefined ? undefined : localPath(rawOutput, 'output_file', '.xlsx');
   const dateWindowDays = integerOption(args, 'date_window_days', 3, 0, MAX_DATE_WINDOW_DAYS);
   const decimalPlaces = integerOption(args, 'decimal_places', 2, 0, MAX_DECIMAL_PLACES);
-  return { bankFile, ledgerFile, outputFile, dateWindowDays, decimalPlaces };
+  const accountLabel = parseAccountLabel(args.account_label);
+  const { periodStart, periodEnd } = parsePeriod(args);
+  const currency = parseCurrency(args.currency);
+  const bankOpeningMinor = parseOpeningBalance(args.bank_opening_balance, 'bank_opening_balance', decimalPlaces);
+  const ledgerOpeningMinor = parseOpeningBalance(
+    args.ledger_opening_balance, 'ledger_opening_balance', decimalPlaces,
+  );
+  return {
+    bankFile,
+    ledgerFile,
+    outputFile,
+    dateWindowDays,
+    decimalPlaces,
+    accountLabel,
+    periodStart,
+    periodEnd,
+    currency,
+    bankOpeningMinor,
+    ledgerOpeningMinor,
+  };
+}
+
+function parseAccountLabel(raw) {
+  if (raw === undefined) return null;
+  if (typeof raw !== 'string') fail('INVALID_ARGS', 'account_label must be a string');
+  const value = raw.trim();
+  if (value.length === 0) fail('INVALID_ARGS', 'account_label must not be empty when provided');
+  if (value.length > 200) fail('INVALID_ARGS', 'account_label must be 200 characters or fewer');
+  if (/[\u0000-\u001f\u007f]/u.test(value)) fail('INVALID_ARGS', 'account_label must not contain control characters');
+  return value;
+}
+
+function parsePeriod(args) {
+  if (args.period_start === undefined && args.period_end === undefined) {
+    return { periodStart: null, periodEnd: null };
+  }
+  if (args.period_start === undefined || args.period_end === undefined) {
+    fail('INVALID_ARGS', 'period_start and period_end must be provided together');
+  }
+  if (typeof args.period_start !== 'string' || typeof args.period_end !== 'string') {
+    fail('INVALID_ARGS', 'period_start and period_end must be strings');
+  }
+  const startDay = parseDateToDay(args.period_start, 'period_start');
+  const endDay = parseDateToDay(args.period_end, 'period_end');
+  if (startDay > endDay) fail('INVALID_ARGS', 'period_start must not be after period_end');
+  return { periodStart: dayToIso(startDay), periodEnd: dayToIso(endDay) };
+}
+
+function parseCurrency(raw) {
+  if (raw === undefined) return null;
+  if (typeof raw !== 'string') fail('INVALID_ARGS', 'currency must be a string');
+  const value = raw.trim().toUpperCase();
+  if (!/^[A-Z]{3}$/u.test(value)) fail('INVALID_CURRENCY', 'currency must be a three-letter code such as CNY or USD');
+  return value;
+}
+
+function parseOpeningBalance(raw, key, decimalPlaces) {
+  if (raw === undefined) return null;
+  if (raw === null) fail('INVALID_ARGS', `${key} must be a decimal amount, not null`);
+  return parseAmountToMinor(raw, decimalPlaces, key);
 }
 
 function publicQuality(quality) {
@@ -109,10 +174,17 @@ function summarizeReconciliation(snapshot, workpaperFile, snapshotFile) {
       ledger_sha256: snapshot.inputs.ledger.sha256,
       date_window_days: snapshot.inputs.date_window_days,
       decimal_places: snapshot.inputs.decimal_places,
+      account_label: snapshot.inputs.account_label,
+      period_start: snapshot.inputs.period_start,
+      period_end: snapshot.inputs.period_end,
+      currency: snapshot.inputs.currency,
+      bank_opening_balance: snapshot.inputs.bank_opening_balance,
+      ledger_opening_balance: snapshot.inputs.ledger_opening_balance,
     },
     counts: { ...snapshot.counts },
     amounts: { ...snapshot.amounts },
     closing_proof: { ...snapshot.closing_proof },
+    balance_reconciliation: snapshot.balance_reconciliation,
     quality: publicQuality(snapshot.quality),
     unmatched_sample_ids: snapshot.unmatched.slice(0, MAX_PREVIEW_IDS).map(item => item.item_id),
     unmatched_sample_truncated: snapshot.unmatched.length > MAX_PREVIEW_IDS,
@@ -122,7 +194,7 @@ function summarizeReconciliation(snapshot, workpaperFile, snapshotFile) {
 }
 
 /**
- * Reconcile two local CSV files and write a new XLSX plus its companion JSON snapshot.
+ * Reconcile two local CSV/XLSX inputs and write a new XLSX plus its companion JSON snapshot.
  * Existing files are never overwritten. No network, model, approval, posting, or write-back occurs.
  */
 export async function runReconciliation(rawArgs, signal, writeContext, importOptions = {}) {
@@ -146,6 +218,12 @@ export async function runReconciliation(rawArgs, signal, writeContext, importOpt
   const options = {
     dateWindowDays: request.dateWindowDays,
     decimalPlaces: request.decimalPlaces,
+    accountLabel: request.accountLabel,
+    periodStart: request.periodStart,
+    periodEnd: request.periodEnd,
+    currency: request.currency,
+    bankOpeningMinor: request.bankOpeningMinor,
+    ledgerOpeningMinor: request.ledgerOpeningMinor,
   };
   const bankReport = await loadStatementFile(request.bankFile, {
     ...options,

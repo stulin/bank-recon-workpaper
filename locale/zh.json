@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "银行对账底稿",
-    "description": "按完全一致的带符号金额与含端点的日期窗口，将本地银行流水 CSV 与总账 CSV 逐笔一对一核对，并生成本地 XLSX 复核底稿和 JSON 快照。提供 reconcile_bank_statements、explain_unmatched_item 和 export_reconciliation_workpaper 三个工具。写入遵循当前 DSH 会话文件系统策略。不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP。结果取决于输入文件；余额指标假设期初余额相等且两边币种和小数位一致，须人工复核。"
+    "description": "按完全一致的带符号金额与含端点的日期窗口，将本地银行流水与总账（CSV 或无宏 XLSX，自动识别表头与列映射，支持单列带符号金额、收入/支出、借方/贷方两列）逐笔一对一核对，并生成含标准余额调节表、期初滚算、数据质量提示和候选证据的 XLSX 复核底稿与 JSON 快照；另提供不依赖 DSH 的本地演示台。提供 reconcile_bank_statements、explain_unmatched_item 和 export_reconciliation_workpaper 三个 DSH 工具。写入遵循当前 DSH 会话文件系统策略。不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP。结果取决于输入文件；期初缺失不按零处理，零差额只是所列口径下的算术结果，所有提示与候选原因均须人工复核。"
   }
 }
