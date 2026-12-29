@@ -14,6 +14,10 @@ import { inspectTableFile } from './import.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_JSON_BYTES = 1_048_576;
 const MAX_ARTIFACT_RUNS = 50;
+const TEMPLATE_FILES = Object.freeze({
+  bank: { csv: 'bank-statement.csv', xlsx: 'bank-statement.xlsx' },
+  ledger: { csv: 'general-ledger.csv', xlsx: 'general-ledger.xlsx' },
+});
 
 class HttpError extends Error {
   constructor(status, code, message) {
@@ -342,6 +346,16 @@ export async function createLocalUiServer({
     throw new HttpError(400, 'INVALID_ARGS', 'kind must be workpaper or snapshot');
   }
 
+  async function handleTemplateDownload(req, res, url) {
+    const side = url.searchParams.get('side');
+    const format = url.searchParams.get('format');
+    if (!['bank', 'ledger'].includes(side) || !['csv', 'xlsx'].includes(format)) {
+      throw new HttpError(400, 'INVALID_ARGS', 'side must be bank or ledger and format must be csv or xlsx');
+    }
+    const fileName = TEMPLATE_FILES[side][format];
+    await sendArtifact(res, path.join(rootDir, 'examples', fileName), fileName);
+  }
+
   async function handleRequest(req, res) {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (req.method !== 'GET' && req.method !== 'POST') {
@@ -377,6 +391,7 @@ export async function createLocalUiServer({
     if (req.method === 'POST' && url.pathname === '/api/run') return handleRun(req, res);
     if (req.method === 'POST' && url.pathname === '/api/explain') return handleExplain(req, res);
     if (req.method === 'GET' && url.pathname === '/api/download') return handleDownload(req, res, url);
+    if (req.method === 'GET' && url.pathname === '/api/template') return handleTemplateDownload(req, res, url);
     if (req.method === 'GET' && url.pathname === '/api/health') {
       sendJson(res, 200, { ok: true, name: PACKAGE_NAME, version: ENGINE_VERSION, local_only: true });
       return;

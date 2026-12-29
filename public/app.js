@@ -675,6 +675,38 @@ async function downloadArtifact(kind) {
   }
 }
 
+async function downloadTemplate(side, format) {
+  clearError();
+  const fileName = `${side === 'bank' ? 'bank-statement' : 'general-ledger'}.${format}`;
+  try {
+    const response = await fetch(
+      `/api/template?side=${encodeURIComponent(side)}&format=${encodeURIComponent(format)}`,
+      { headers: { 'X-Bank-Recon-Token': TOKEN } },
+    );
+    if (!response.ok) {
+      let message = `下载失败（HTTP ${response.status}）`;
+      try {
+        const payload = await response.json();
+        message = payload?.error?.message ?? message;
+      } catch {
+        // Keep the generic error.
+      }
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  } catch (error) {
+    showError(`模板下载失败：${error.message}`);
+  }
+}
+
 function candidateChinese(candidate) {
   const b = candidate.basis ?? {};
   switch (candidate.rule_id) {
@@ -828,6 +860,10 @@ function bindEvents() {
   $('result-downloads').addEventListener('click', event => {
     const button = event.target.closest('[data-download]');
     if (button) downloadArtifact(button.dataset.download);
+  });
+  $('template-downloads').addEventListener('click', event => {
+    const button = event.target.closest('[data-template-side]');
+    if (button) downloadTemplate(button.dataset.templateSide, button.dataset.templateFormat);
   });
   $('explain-close').addEventListener('click', () => $('explain-panel').classList.add('hidden'));
 }

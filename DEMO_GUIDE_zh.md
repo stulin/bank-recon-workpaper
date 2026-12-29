@@ -34,6 +34,15 @@ node .\bin\bank-recon-workpaper.mjs --port 3217 --output H:\bank-recon-output --
 - 后台上传临时文件位于系统临时目录，服务器正常关闭时会清理。
 - 按 `Ctrl+C` 停止服务。
 
+页面上的 **“样例数据模板下载”** 区域提供四个按钮，下载文件与仓库中的 `examples/` 文件一致：
+
+- 银行流水 CSV：`examples/bank-statement.csv`
+- 银行流水 Excel：`examples/bank-statement.xlsx`
+- 总账 CSV：`examples/general-ledger.csv`
+- 总账 Excel：`examples/general-ledger.xlsx`
+
+这些是公开虚构的样例数据模板，含表头和示例交易；可下载后按相同表头替换为脱敏数据。相对于插件根目录的路径就是以上 `examples/...`；如果插件放在 `$BaseDir`，则完整路径为 `$BaseDir\examples\bank-statement.csv` 等。
+
 ## 3. 三分钟现场演示脚本
 
 ### 0:00–0:20 打开并说明边界

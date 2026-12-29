@@ -1104,6 +1104,7 @@ test('local demo server serves the UI and runs sample XLSX inputs through its lo
     assert.match(pageResponse.headers.get('content-security-policy'), /default-src 'self'/u);
     const html = await pageResponse.text();
     assert.ok(html.includes('银行对账底稿'));
+    assert.ok(html.includes('样例数据模板下载'));
     assert.ok(html.includes(token));
     assert.ok(!html.includes('__BANK_RECON_TOKEN__'));
     assert.ok(!/https?:\/\//u.test(html), 'the demo page must not reference external URLs');
@@ -1113,6 +1114,26 @@ test('local demo server serves the UI and runs sample XLSX inputs through its lo
     const health = await fetch(`${started.url}api/health`, { headers: { 'X-Bank-Recon-Token': token } });
     assert.equal(health.status, 200);
     assert.equal((await health.json()).local_only, true);
+
+    assert.equal((await fetch(`${started.url}api/template?side=bank&format=csv`)).status, 401);
+    for (const [side, format, fileName] of [
+      ['bank', 'csv', 'bank-statement.csv'],
+      ['bank', 'xlsx', 'bank-statement.xlsx'],
+      ['ledger', 'csv', 'general-ledger.csv'],
+      ['ledger', 'xlsx', 'general-ledger.xlsx'],
+    ]) {
+      const templateResponse = await fetch(`${started.url}api/template?side=${side}&format=${format}`, {
+        headers: { 'X-Bank-Recon-Token': token },
+      });
+      assert.equal(templateResponse.status, 200);
+      assert.match(templateResponse.headers.get('content-disposition'), new RegExp(fileName.replace('.', '\\.')));
+      const templateBytes = Buffer.from(await templateResponse.arrayBuffer());
+      assert.deepEqual(templateBytes, await fs.readFile(path.join(ROOT, 'examples', fileName)));
+    }
+    const invalidTemplate = await fetch(`${started.url}api/template?side=bank&format=exe`, {
+      headers: { 'X-Bank-Recon-Token': token },
+    });
+    assert.equal(invalidTemplate.status, 400);
 
     const bankUpload = await fetch(`${started.url}api/sample`, {
       method: 'POST', headers: authHeaders, body: JSON.stringify({ side: 'bank' }),

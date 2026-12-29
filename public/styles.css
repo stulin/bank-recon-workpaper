@@ -355,6 +355,11 @@ th.mapped-col { border-bottom-color: #b9dfd8; }
 .hidden { display: none !important; }
 
 .context-card { margin-top: 14px; }
+.template-card { margin-top: 20px; }
+.template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.template-group { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: #fbfdfe; }
+.template-group strong { display: block; color: var(--navy); font-size: 13px; margin-bottom: 8px; }
+.template-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .context-grid { margin-top: 16px; }
 .context-note { font-size: 12px; color: var(--teal-dark); background: var(--mint); border: 1px solid #b9dfd8; border-radius: 999px; padding: 4px 10px; }
 
@@ -391,6 +396,7 @@ th.mapped-col { border-bottom-color: #b9dfd8; }
   .notice-small { text-align: left; max-width: none; }
   .options-grid { grid-template-columns: auto 1fr; }
   .evidence-grid { grid-template-columns: 1fr; }
+  .template-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 560px) {

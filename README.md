@@ -90,6 +90,19 @@ node .\bin\bank-recon-workpaper.mjs
 
 推荐演示路径：点击“一键加载 Excel 示例” → 查看自动识别的表头、两列借贷方向与映射 → 运行 → 查看标准余额调节表、期初滚算、数据质量发现与未匹配项候选证据 → 下载 XLSX 和 JSON。完整演示脚本、样例说明和常见问题见 [DEMO_GUIDE_zh.md](DEMO_GUIDE_zh.md)。
 
+### 样例数据模板下载与路径
+
+本地演示台的 **“样例数据模板下载”** 区域提供四个下载按钮，下载内容与仓库中的公开样例文件一致，均为公开虚构数据，包含表头和示例交易，可在本机复制后替换为脱敏数据：
+
+| 模板用途 | 仓库路径（相对插件根目录） | 下载文件名 |
+|---|---|---|
+| 银行流水 CSV | [`examples/bank-statement.csv`](examples/bank-statement.csv) | `bank-statement.csv` |
+| 银行流水 Excel | [`examples/bank-statement.xlsx`](examples/bank-statement.xlsx) | `bank-statement.xlsx` |
+| 总账 / 现金科目明细 CSV | [`examples/general-ledger.csv`](examples/general-ledger.csv) | `general-ledger.csv` |
+| 总账 / 现金科目明细 Excel | [`examples/general-ledger.xlsx`](examples/general-ledger.xlsx) | `general-ledger.xlsx` |
+
+以上路径也对应 `$BaseDir\examples\bank-statement.csv`、`$BaseDir\examples\bank-statement.xlsx`、`$BaseDir\examples\general-ledger.csv`、`$BaseDir\examples\general-ledger.xlsx`。插件目录中的模板路径固定为 `examples/`；通过 npm 安装时位于包的 `examples/` 目录，通过本地目录安装时位于你设置的 `$BaseDir\examples\`。
+
 ## 路径约定：先设置你自己的 base_dir
 
 本 README 不假设插件位于某个固定盘符或目录。文档中的 `base_dir` 指**你放置本插件的根目录**，即包含 `README.md`、`package.json`、`examples\` 和 `manual-test\` 的目录。
@@ -119,7 +132,7 @@ Write-Output "base_dir=$BaseDir"
 
 ## 最小验证路径
 
-仓库自带 CSV 与 XLSX 两套样例，位于 `$BaseDir\examples\`：
+仓库自带 CSV 与 XLSX 两套样例数据模板，位于 `$BaseDir\examples\`：
 
 ```text
 $BaseDir\examples\bank-statement.csv
