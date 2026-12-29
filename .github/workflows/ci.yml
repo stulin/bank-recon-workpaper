@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.3"
+
+      - name: Run plugin tests
+        run: node --test test/run-tests.mjs
+
+      - name: Set up Python for optional XLSX validation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install openpyxl for independent XLSX validation
+        run: python -m pip install --disable-pip-version-check openpyxl==3.1.5
+
+      - name: Validate example XLSX
+        run: python test/verify_workbook.py examples/reconciliation-workpaper.xlsx
