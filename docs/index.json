@@ -61,8 +61,8 @@
         "zh": "银行对账底稿"
       },
       "description": {
-        "en": "Compare local bank-statement and general-ledger CSVs by exact signed amount and date window; write a human-review XLSX workpaper and a local JSON snapshot.",
-        "zh": "按完全一致的带符号金额和日期窗口核对本地银行流水与总账 CSV，生成供人工复核的 XLSX 底稿和 JSON 快照。"
+        "en": "Compare local bank-statement and general-ledger CSV/XLSX files by exact signed amount and date window; write a human-review XLSX workpaper with a standard balance reconciliation, opening roll-forward, quality hints, and candidate evidence, plus a local JSON snapshot. Includes a standalone local demo workbench.",
+        "zh": "按完全一致的带符号金额和日期窗口核对本地银行流水与总账 CSV/XLSX，生成含标准余额调节表、期初滚算、数据质量提示和候选证据的 XLSX 复核底稿与 JSON 快照；另提供不依赖 DSH 的本地演示台。"
       },
       "icon": "icon.svg",
       "author": "stulin",
@@ -79,13 +79,13 @@
           "human-review"
         ],
         "sortKeys": {
-          "published": 1798540405
+          "published": 1798543391
         }
       },
       "versions": [
         {
-          "version": "0.1.2",
-          "publishTimestamp": 1798540405,
+          "version": "0.2.0",
+          "publishTimestamp": 1798543391,
           "source": {
             "type": "npm"
           },

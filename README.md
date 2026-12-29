@@ -4,7 +4,7 @@
 [![npm version](https://img.shields.io/npm/v/bank-recon-workpaper.svg)](https://www.npmjs.com/package/bank-recon-workpaper)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/stulin/bank-recon-workpaper/blob/main/LICENSE)
 
-Version **0.2.0**（本地免费阶段版本）· DeepSeek Harness (DSH) Host-only bundle / standalone local demo · MIT License
+Version **0.2.0** · DeepSeek Harness (DSH) Host-only bundle / standalone local demo · MIT License
 
 项目主页：<https://stulin.github.io/bank-recon-workpaper/> · GitHub 仓库：<https://github.com/stulin/bank-recon-workpaper> · npm：<https://www.npmjs.com/package/bank-recon-workpaper> · 问题反馈：<https://github.com/stulin/bank-recon-workpaper/issues>
 
@@ -67,7 +67,7 @@ The plugin makes no network or model calls, no automatic postings, no approvals,
 https://stulin.github.io/bank-recon-workpaper/index.json
 ```
 
-3. 在索引中找到 **Bank reconciliation workpaper / 银行对账底稿**，按索引中列出的版本安装。本仓库当前源码版本为 `0.2.0`；如果 0.2.0 尚未发布到 npm，请改用下方“从本地目录安装”或独立演示台。
+3. 在索引中找到 **Bank reconciliation workpaper / 银行对账底稿**，确认来源为 npm 包 `bank-recon-workpaper@0.2.0` 后安装。
 4. 安装完成后新建一个会话，让 Agent 重新捕获三个工具的定义。
 
 ### 方式二：从本地目录安装（开发或离线）
@@ -76,7 +76,7 @@ https://stulin.github.io/bank-recon-workpaper/index.json
 2. 若工具列表在已有会话中没有立即刷新，新建一个会话，让 Agent 重新捕获工具定义。
 3. 安装后插件管理器应显示“银行对账底稿 / Bank reconciliation workpaper”。
 
-本项目采用 **MIT 免费开源许可**。npm 上的公开版本与 DSH 索引 `docs/index.json` 的指向以实际发布状态为准；当前本地工作树中的 0.2.0 是免费阶段的待发布/待演示版本。GitHub 仓库保留源码、提交记录和问题跟踪；`package.json` 保留 npm 公开发布配置。如果 npm 上的版本暂未更新或不可用，可从 GitHub 源码或本地目录安装。
+本项目采用 **MIT 免费开源许可**。`bank-recon-workpaper@0.2.0` 已发布到 npm，并作为 DSH 插件索引的首选安装源。GitHub 仓库保留源码、提交记录和问题跟踪；`package.json` 保留 npm 公开发布配置。如果 npm 不可用，也可以从 GitHub 源码或本地目录安装。
 
 ## 独立本地演示台（不需要 DSH）
 
