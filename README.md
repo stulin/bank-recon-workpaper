@@ -2,7 +2,7 @@
 
 Version **0.1.0** · DeepSeek Harness (DSH) Host-only bundle · MIT License
 
-GitHub 仓库：<https://github.com/stulin/bank-recon-workpaper> · 问题反馈：<https://github.com/stulin/bank-recon-workpaper/issues>
+GitHub 仓库：<https://github.com/stulin/bank-recon-workpaper> · npm：<https://www.npmjs.com/package/bank-recon-workpaper> · 问题反馈：<https://github.com/stulin/bank-recon-workpaper/issues>
 
 一个从零实现的本地对账底稿插件：读取两份本地 CSV（银行流水、总账），按**完全一致的带符号金额 + 含端点的日期窗口 + 一对一**进行确定性匹配，写出一份可复核的 XLSX 底稿和一份本地 JSON 快照。它不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP。
 
@@ -50,7 +50,7 @@ The plugin makes no network or model calls, no automatic postings, no approvals,
 https://stulin.github.io/bank-recon-workpaper/index.json
 ```
 
-3. 在索引中找到 **Bank reconciliation workpaper / 银行对账底稿**，确认来源为 GitHub 仓库 `stulin/bank-recon-workpaper` 的精确 commit 后安装。
+3. 在索引中找到 **Bank reconciliation workpaper / 银行对账底稿**，确认来源为 npm 包 `bank-recon-workpaper@0.1.0` 后安装。
 4. 安装完成后新建一个会话，让 Agent 重新捕获三个工具的定义。
 
 ### 方式二：从本地目录安装（开发或离线）
@@ -59,7 +59,7 @@ https://stulin.github.io/bank-recon-workpaper/index.json
 2. 若工具列表在已有会话中没有立即刷新，新建一个会话，让 Agent 重新捕获工具定义。
 3. 安装后插件管理器应显示“银行对账底稿 / Bank reconciliation workpaper”。
 
-v0.1.0 采用 **MIT 免费开源发布**，首发使用 GitHub **Git 源**分发，不依赖 npm 账号；`package.json` 同时保留公开发布到 npm 的配置，后续创建 npm 账号后可增加 npm 安装源。索引由本仓库 `docs/index.json` 提供，Git 版本固定到精确的 40 位 commit SHA。
+v0.1.0 采用 **MIT 免费开源发布**，已发布到 npm，并作为 DSH 插件索引的首选安装源。GitHub 仓库保留源码、提交记录和问题跟踪；`package.json` 保留 npm 公开发布配置。索引由本仓库 `docs/index.json` 提供；如果 npm 不可用，也可以从 GitHub 源码或本地目录安装。
 
 ## 路径约定：先设置你自己的 base_dir
 

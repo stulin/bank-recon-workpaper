@@ -14,6 +14,7 @@ All notable changes to `bank-recon-workpaper` are documented here.
 - Running-balance continuity checks and an indicative closing-balance bridge with explicit assumptions.
 - Chinese-localized review copy utility and a manual test suite covering success, boundary, invalid-input, explanation, re-export, and overwrite-refusal cases.
 - Bilingual plugin metadata, an original icon, usage documentation, responsible-use guidance, and third-party/originality notices.
+- Published to npm as `bank-recon-workpaper@0.1.0` and used as the DSH plugin-index install source.
 
 ### Security and boundaries
 
