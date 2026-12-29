@@ -1,6 +1,6 @@
 # Bank reconciliation workpaper / 银行对账底稿
 
-Version **0.1.0** · DeepSeek Harness (DSH) Host-only bundle · MIT License
+Version **0.1.1** · DeepSeek Harness (DSH) Host-only bundle · MIT License
 
 GitHub 仓库：<https://github.com/stulin/bank-recon-workpaper> · npm：<https://www.npmjs.com/package/bank-recon-workpaper> · 问题反馈：<https://github.com/stulin/bank-recon-workpaper/issues>
 
@@ -50,7 +50,7 @@ The plugin makes no network or model calls, no automatic postings, no approvals,
 https://stulin.github.io/bank-recon-workpaper/index.json
 ```
 
-3. 在索引中找到 **Bank reconciliation workpaper / 银行对账底稿**，确认来源为 npm 包 `bank-recon-workpaper@0.1.0` 后安装。
+3. 在索引中找到 **Bank reconciliation workpaper / 银行对账底稿**，确认来源为 npm 包 `bank-recon-workpaper@0.1.1` 后安装。
 4. 安装完成后新建一个会话，让 Agent 重新捕获三个工具的定义。
 
 ### 方式二：从本地目录安装（开发或离线）
@@ -59,7 +59,7 @@ https://stulin.github.io/bank-recon-workpaper/index.json
 2. 若工具列表在已有会话中没有立即刷新，新建一个会话，让 Agent 重新捕获工具定义。
 3. 安装后插件管理器应显示“银行对账底稿 / Bank reconciliation workpaper”。
 
-v0.1.0 采用 **MIT 免费开源发布**，已发布到 npm，并作为 DSH 插件索引的首选安装源。GitHub 仓库保留源码、提交记录和问题跟踪；`package.json` 保留 npm 公开发布配置。索引由本仓库 `docs/index.json` 提供；如果 npm 不可用，也可以从 GitHub 源码或本地目录安装。
+v0.1.1 采用 **MIT 免费开源发布**，已发布到 npm，并作为 DSH 插件索引的首选安装源。GitHub 仓库保留源码、提交记录和问题跟踪；`package.json` 保留 npm 公开发布配置。索引由本仓库 `docs/index.json` 提供；如果 npm 不可用，也可以从 GitHub 源码或本地目录安装。
 
 ## 路径约定：先设置你自己的 base_dir
 
@@ -231,6 +231,12 @@ python .\test\verify_workbook.py .\examples\reconciliation-workpaper.xlsx
 本版本已在 DSH `0.4.0-rc.1`、Node `24.22.3` 上跑通测试；开发时用 `openpyxl 3.1.5` 和 LibreOffice 独立打开并渲染样例底稿。测试覆盖固定精度、日期、CSV 引号/编码路径、窗口边界、样本核对、余额断点、XLSX ZIP/OPC 结构、公式注入防护、快照一致性和覆盖拒绝。样例、手工测试指南、测试与本地化脚本会随发布包提供；插件运行时不执行这些脚本，也不需要用户安装 Python。`openpyxl` 只用于可选的开发校验。
 
 发布包在运行所需文件之外，还包含 `examples/` 的可运行样例、`manual-test/` 的手工测试用例与指南、`scripts/` 的样例生成/中文本地化工具，以及 `test/` 的测试与校验脚本；不会包含 `manual-test/out` 中生成的工作底稿、`manual-test/localized/` 的本地化副本、临时文件、预览截图或任何账号凭据。
+
+## 自动化与发布
+
+- GitHub Actions **CI** 在 Ubuntu、Windows、macOS 上运行测试，并用 `openpyxl` 独立验证示例 XLSX。
+- GitHub Actions **Publish to npm** 只在推送 `v*` tag 或手动触发时运行；tag 版本必须与 `package.json` 一致。
+- npm 发布使用 GitHub OIDC **Trusted Publishing** 和 provenance，仓库中不保存 npm Token。
 
 ## 支持与反馈
 

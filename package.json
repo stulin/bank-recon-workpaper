@@ -1,6 +1,6 @@
 {
   "name": "bank-recon-workpaper",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local, human-review bank-to-ledger comparison workpaper generator for DeepSeek Harness, with exact fixed-point matching and no network, model, posting, approval, or write-back calls.",
   "type": "module",
   "license": "MIT",

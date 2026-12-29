@@ -2,6 +2,14 @@
 
 All notable changes to `bank-recon-workpaper` are documented here.
 
+## [0.1.1] - 2026-12-29
+
+### Changed
+
+- Added cross-platform GitHub Actions CI for Ubuntu, Windows, and macOS, including independent XLSX validation.
+- Added Trusted Publishing based npm release workflow with tag/version verification and provenance.
+- Bumped package and engine version to 0.1.1; reconciliation behavior is unchanged from 0.1.0.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

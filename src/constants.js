@@ -1,7 +1,7 @@
 // Original implementation for bank-recon-workpaper. See LICENSE.
 
 export const PACKAGE_NAME = 'bank-recon-workpaper';
-export const ENGINE_VERSION = '0.1.0';
+export const ENGINE_VERSION = '0.1.1';
 export const SNAPSHOT_FORMAT = 'bank-recon-workpaper-snapshot';
 export const SNAPSHOT_VERSION = 1;
 
