@@ -1,12 +1,27 @@
 # Bank reconciliation workpaper / 银行对账底稿
 
+[![CI](https://github.com/stulin/bank-recon-workpaper/actions/workflows/ci.yml/badge.svg)](https://github.com/stulin/bank-recon-workpaper/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/bank-recon-workpaper.svg)](https://www.npmjs.com/package/bank-recon-workpaper)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/stulin/bank-recon-workpaper/blob/main/LICENSE)
+
 Version **0.1.1** · DeepSeek Harness (DSH) Host-only bundle · MIT License
 
-GitHub 仓库：<https://github.com/stulin/bank-recon-workpaper> · npm：<https://www.npmjs.com/package/bank-recon-workpaper> · 问题反馈：<https://github.com/stulin/bank-recon-workpaper/issues>
+项目主页：<https://stulin.github.io/bank-recon-workpaper/> · GitHub 仓库：<https://github.com/stulin/bank-recon-workpaper> · npm：<https://www.npmjs.com/package/bank-recon-workpaper> · 问题反馈：<https://github.com/stulin/bank-recon-workpaper/issues>
 
 一个从零实现的本地对账底稿插件：读取两份本地 CSV（银行流水、总账），按**完全一致的带符号金额 + 含端点的日期窗口 + 一对一**进行确定性匹配，写出一份可复核的 XLSX 底稿和一份本地 JSON 快照。它不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP。
 
 > 这是一个供财务或审计人员复核的**比对底稿生成工具**，不是审计、鉴证、会计、税务或法律意见，也不能替代银行确认、控制测试或专业判断。请先阅读 [RESPONSIBLE_USE.md](RESPONSIBLE_USE.md)。
+
+**30 秒了解**
+
+- **输入**：两份本地 CSV——银行流水与总账。
+- **匹配**：带符号金额完全一致、日期差在含端点的窗口内、严格一对一。
+- **输出**：含 Summary、Bank、GL、Matches、Unmatched、Data Quality 的 XLSX 底稿与 JSON 快照。
+- **边界**：插件本身不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP。
+
+[![示例底稿 Summary 工作表预览](https://stulin.github.io/bank-recon-workpaper/preview.png)](https://stulin.github.io/bank-recon-workpaper/)
+
+**通过 DSH Discover 安装**：在 Plugins 页面启用 **Custom plugin indexes / 自定义插件索引**，打开 **Discover / 发现 → Add index source / 添加索引源**，添加 `https://stulin.github.io/bank-recon-workpaper/index.json`，然后安装 **Bank reconciliation workpaper / 银行对账底稿**。详见[安装](#安装)。
 
 ## English in brief
 

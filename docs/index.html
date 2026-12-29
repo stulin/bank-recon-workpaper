@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>银行对账底稿 · DeepSeek Harness 插件</title>
+  <meta name="description" content="在 DeepSeek Harness 中，把本地银行流水与总账 CSV 转成可人工复核的 XLSX 底稿和 JSON 快照。确定性匹配，无网络、无模型调用、无自动调账。">
+  <meta name="theme-color" content="#17365d">
+  <meta property="og:title" content="银行对账底稿 · DeepSeek Harness 插件">
+  <meta property="og:description" content="本地 CSV → 精确匹配 → 可复核的 XLSX 底稿。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://stulin.github.io/bank-recon-workpaper/">
+  <meta property="og:image" content="https://stulin.github.io/bank-recon-workpaper/preview.png">
+  <meta property="og:image:alt" content="银行对账底稿 Summary 工作表预览">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://stulin.github.io/bank-recon-workpaper/">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --panel: #ffffff;
+      --ink: #172033;
+      --muted: #5b6578;
+      --line: #dbe2ec;
+      --navy: #17365d;
+      --teal: #2b857b;
+      --radius: 20px;
+      color-scheme: light;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+      line-height: 1.7;
+      color: var(--ink);
+      background: linear-gradient(180deg, #f8fbff 0, var(--bg) 420px, var(--bg) 100%);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    img { max-width: 100%; height: auto; }
+
+    a { color: #1f5f99; text-underline-offset: 3px; }
+    a:hover { color: var(--navy); }
+    :focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      z-index: 10;
+      padding: 8px 12px;
+      background: #fff;
+      border: 1px solid var(--line);
+    }
+    .skip-link:focus { left: 12px; }
+
+    .wrap { width: min(1120px, calc(100% - 40px)); margin-inline: auto; }
+
+    .hero {
+      padding: 72px 0 36px;
+      border-bottom: 1px solid var(--line);
+      background:
+        radial-gradient(circle at 85% 10%, rgba(43, 133, 123, .12), transparent 35%),
+        radial-gradient(circle at 10% 0%, rgba(23, 54, 93, .09), transparent 45%);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(260px, .6fr);
+      gap: 40px;
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: .9rem;
+      font-weight: 650;
+      letter-spacing: .02em;
+    }
+    .eyebrow img { border-radius: 8px; }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: clamp(2.4rem, 5vw, 4.5rem);
+      line-height: 1.05;
+      letter-spacing: -.04em;
+    }
+
+    .subtitle {
+      margin: 0 0 20px;
+      color: var(--navy);
+      font-size: clamp(1.1rem, 2vw, 1.5rem);
+      font-weight: 650;
+      letter-spacing: -.01em;
+    }
+
+    .lede {
+      max-width: 40rem;
+      margin: 0 0 22px;
+      color: #34425a;
+      font-size: clamp(1.05rem, 1.8vw, 1.25rem);
+    }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 26px; padding: 0; list-style: none; }
+    .chips span {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 13px;
+      border: 1px solid #cbd7e6;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, .75);
+      color: #24415f;
+      font-size: .88rem;
+      font-weight: 600;
+    }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 18px;
+      border: 1px solid #bfcada;
+      border-radius: 10px;
+      background: #fff;
+      color: var(--navy);
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .button:hover { border-color: #91a6bf; text-decoration: none; }
+    .button.primary { border-color: var(--navy); background: var(--navy); color: #fff; }
+    .button.primary:hover { background: #102743; }
+
+    .version { margin: 0; color: var(--muted); font-size: .9rem; }
+
+    .hero-card {
+      padding: 24px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: 0 16px 45px rgba(23, 54, 93, .10);
+    }
+    .card-label {
+      margin: 0 0 8px;
+      color: var(--muted);
+      font-size: .85rem;
+      font-weight: 700;
+      letter-spacing: .06em;
+    }
+    .hero-card dl { margin: 0; }
+    .hero-card dl > div {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 16px;
+      padding: 14px 0;
+      border-bottom: 1px solid #e8edf4;
+    }
+    .hero-card dl > div:last-child { border-bottom: 0; }
+    .hero-card dt { color: #526078; font-size: .95rem; }
+    .hero-card dd {
+      margin: 0;
+      color: var(--navy);
+      font-size: 1.45rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+    .footnote { margin: 14px 0 0; color: var(--muted); font-size: .78rem; line-height: 1.55; }
+
+    main { padding-top: 22px; padding-bottom: 40px; }
+    section { padding: 44px 0; }
+
+    .panel {
+      margin: 16px 0;
+      padding: 36px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: 0 10px 35px rgba(23, 54, 93, .05);
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: clamp(1.55rem, 2.6vw, 2.25rem);
+      line-height: 1.2;
+      letter-spacing: -.025em;
+    }
+
+    h3 { margin: 0 0 8px; font-size: 1.08rem; line-height: 1.35; }
+    h3 code { padding: 0; background: none; color: var(--navy); font-size: .88em; }
+    p { margin-top: 0; }
+
+    .grid { display: grid; gap: 18px; }
+    .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+    .card {
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: #fff;
+    }
+    .card p { margin-bottom: 0; color: var(--muted); font-size: .95rem; }
+
+    .preview { max-width: 960px; margin: 0 auto; }
+    .preview a {
+      display: block;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fff;
+    }
+    .preview img { display: block; width: 100%; }
+    figcaption { margin-top: 10px; color: var(--muted); font-size: .88rem; }
+
+    .steps { display: grid; gap: 14px; margin: 24px 0; padding: 0; list-style: none; counter-reset: step; }
+    .steps li {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr);
+      gap: 14px;
+      align-items: start;
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fff;
+      counter-increment: step;
+    }
+    .steps li::before {
+      content: counter(step);
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--navy);
+      color: #fff;
+      font-weight: 800;
+    }
+    .steps strong { display: block; margin-bottom: 2px; }
+    .steps span { display: block; color: #3d4a5e; }
+    .steps code {
+      display: block;
+      width: fit-content;
+      max-width: 100%;
+      margin-top: 8px;
+      padding: 6px 9px;
+      background: #eef3fa;
+      border-radius: 7px;
+      font-size: .86em;
+      overflow-wrap: anywhere;
+    }
+
+    code {
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: #eef3fa;
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      font-size: .9em;
+      overflow-wrap: anywhere;
+    }
+
+    .note { color: var(--muted); font-size: .92rem; }
+
+    .caution { border-color: #e9d6b2; background: #fffaf1; }
+    .caution ul { margin: 16px 0; padding-left: 22px; color: #3d4a5e; }
+    .caution li { margin: 8px 0; }
+
+    .site-footer {
+      padding: 26px 0;
+      border-top: 1px solid var(--line);
+      background: #fff;
+      color: var(--muted);
+      font-size: .9rem;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 24px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .footer-inner p { margin: 0; }
+
+    @media (max-width: 860px) {
+      .hero { padding-top: 46px; }
+      .hero-grid { grid-template-columns: 1fr; }
+      .hero-card { max-width: 460px; }
+      .grid.three { grid-template-columns: 1fr; }
+      .panel { padding: 26px; }
+      section { padding: 34px 0; }
+    }
+
+    @media (max-width: 520px) {
+      .wrap { width: min(100% - 28px, 1120px); }
+      .hero { padding-top: 32px; }
+      .panel { padding: 20px; }
+      .actions .button { flex: 1 1 auto; }
+      .steps li { grid-template-columns: 36px minmax(0, 1fr); padding: 14px; }
+      .steps li::before { width: 30px; height: 30px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow"><img src="icon.svg" alt="" width="28" height="28"> DeepSeek Harness 插件</p>
+        <h1>银行对账底稿</h1>
+        <p class="subtitle">Bank reconciliation workpaper</p>
+        <p class="lede">读取本地银行流水和总账 CSV，按精确的带符号金额、含端点的日期窗口和一对一规则匹配，生成可人工复核的 XLSX 底稿与 JSON 快照。</p>
+        <div class="chips" aria-label="主要特点">
+          <span>本地运行</span>
+          <span>确定性匹配</span>
+          <span>无网络 / 模型调用</span>
+          <span>MIT</span>
+        </div>
+        <div class="actions">
+          <a class="button primary" href="#install">安装到 DSH</a>
+          <a class="button" href="https://www.npmjs.com/package/bank-recon-workpaper" rel="noopener">npm 包</a>
+          <a class="button" href="https://github.com/stulin/bank-recon-workpaper" rel="noopener">GitHub</a>
+        </div>
+        <p class="version">v0.1.1 · 要求 DSH <code>^0.4.0-rc.1</code>（已在 0.4.0-rc.1 验证）</p>
+      </div>
+
+      <aside class="hero-card" aria-label="样例输出摘要">
+        <p class="card-label">样例底稿 · Summary</p>
+        <dl>
+          <div><dt>匹配对</dt><dd>3</dd></div>
+          <div><dt>未匹配项</dt><dd>5</dd></div>
+          <div><dt>调整后差额</dt><dd>0.00</dd></div>
+        </dl>
+        <p class="footnote">零差异仅在所述假设下成立，不构成审计、鉴证或合规结论。</p>
+      </aside>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <section id="why">
+      <p class="eyebrow">为什么</p>
+      <h2>把机械的比对留给代码，把判断留给人</h2>
+      <div class="grid three">
+        <article class="card">
+          <h3>确定性规则</h3>
+          <p>金额符号和数值必须完全相等；日期差在含端点的窗口内；同一金额组内按稳定顺序只做一对一匹配。</p>
+        </article>
+        <article class="card">
+          <h3>可复核输出</h3>
+          <p>六张工作表的 XLSX 底稿，保留源行号、规则 ID 和输入文件 SHA-256；同时写入带版本号的 JSON 快照。</p>
+        </article>
+        <article class="card">
+          <h3>本地与边界</h3>
+          <p>插件不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP；已有文件永不覆盖。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="preview" class="panel">
+      <p class="eyebrow">预览</p>
+      <h2>一份可以打开、筛选、复核的底稿</h2>
+      <figure class="preview">
+        <a href="preview.png" target="_blank" rel="noopener">
+          <img src="preview.png" alt="银行对账底稿示例 XLSX 的 Summary 工作表，显示匹配结果、指示性余额桥、数据质量检查与使用限制" loading="lazy">
+        </a>
+        <figcaption>示例 Summary 工作表。XLSX 完整包含 Summary、Bank、GL、Matches、Unmatched 和 Data Quality 六张工作表；点击图片可查看大图。</figcaption>
+      </figure>
+    </section>
+
+    <section id="install">
+      <p class="eyebrow">安装</p>
+      <h2>在 DSH 中安装</h2>
+      <ol class="steps">
+        <li>
+          <div><strong>启用自定义插件索引</strong><span>在 DSH 的 <b>Plugins / 插件</b> 页面启用实验性功能 <b>Custom plugin indexes / 自定义插件索引</b>。</span></div>
+        </li>
+        <li>
+          <div><strong>添加索引源</strong><span>打开 <b>Discover / 发现 → Add index source / 添加索引源</b>，粘贴：<code>https://stulin.github.io/bank-recon-workpaper/index.json</code></span></div>
+        </li>
+        <li>
+          <div><strong>安装并启用</strong><span>找到“Bank reconciliation workpaper / 银行对账底稿”，点击安装并立即启用；新建会话以加载三个工具。</span></div>
+        </li>
+      </ol>
+      <p class="note">当前索引安装来源为 npm 包 <code>bank-recon-workpaper@0.1.1</code>。其他安装方式和完整说明见 <a href="https://github.com/stulin/bank-recon-workpaper#安装" rel="noopener">README</a>。</p>
+    </section>
+
+    <section id="tools">
+      <p class="eyebrow">工具</p>
+      <h2>Agent 可以调用的三个工具</h2>
+      <div class="grid three">
+        <article class="card">
+          <h3><code>reconcile_bank_statements</code></h3>
+          <p>比对两份 CSV，写入新的 XLSX 底稿和 JSON 快照，返回有限数量的未匹配样例 ID。</p>
+        </article>
+        <article class="card">
+          <h3><code>explain_unmatched_item</code></h3>
+          <p>返回单个未匹配项的确定性事实和候选原因；候选原因不是认定，也不会修改匹配结果。</p>
+        </article>
+        <article class="card">
+          <h3><code>export_reconciliation_workpaper</code></h3>
+          <p>从已有 JSON 快照重建新的 XLSX 底稿，不重新读取原始 CSV，也不覆盖已有文件。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="limits" class="panel caution">
+      <p class="eyebrow">边界</p>
+      <h2>它是复核底稿，不是审计结论</h2>
+      <ul>
+        <li>只接受 CSV；匹配要求带符号金额完全一致、日期差在含端点窗口内，并且只做一对一匹配。</li>
+        <li>不支持模糊匹配、金额容差、拆单/合单、多对一、多币种，也不做自动重分类。</li>
+        <li>插件不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP；不覆盖已有文件。</li>
+        <li>结果取决于输入文件；余额指标假设两边期初余额相等且币种、小数位一致。请安排合格人员复核。</li>
+      </ul>
+      <p><a href="https://github.com/stulin/bank-recon-workpaper/blob/main/RESPONSIBLE_USE.md" rel="noopener">阅读完整责任使用说明 →</a></p>
+    </section>
+
+    <section id="english" class="panel">
+      <p class="eyebrow">English</p>
+      <h2>What it does</h2>
+      <p lang="en">A local-first DeepSeek Harness plugin that compares a bank-statement CSV with a general-ledger CSV using exact signed amounts and an inclusive date window. It writes a human-review XLSX workpaper and a companion JSON snapshot, with no network, model, posting, approval, or bank/ERP write-back calls. Every unmatched item stays a candidate for human review.</p>
+      <p><a href="https://github.com/stulin/bank-recon-workpaper#english-in-brief" rel="noopener">Read the English brief →</a></p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>© 2026 stulin · <a href="https://github.com/stulin/bank-recon-workpaper/blob/main/LICENSE" rel="noopener">MIT License</a></p>
+      <p>
+        <a href="https://github.com/stulin/bank-recon-workpaper" rel="noopener">GitHub</a> ·
+        <a href="https://www.npmjs.com/package/bank-recon-workpaper" rel="noopener">npm</a> ·
+        <a href="index.json">DSH index</a> ·
+        <a href="https://github.com/stulin/bank-recon-workpaper/issues" rel="noopener">反馈问题</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
