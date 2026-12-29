@@ -4,6 +4,15 @@
   "description": "Local, human-review bank-to-ledger comparison workpaper generator for DeepSeek Harness, with exact fixed-point matching and no network, model, posting, approval, or write-back calls.",
   "type": "module",
   "license": "MIT",
+  "author": "stulin",
+  "homepage": "https://github.com/stulin/bank-recon-workpaper#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stulin/bank-recon-workpaper.git"
+  },
+  "bugs": {
+    "url": "https://github.com/stulin/bank-recon-workpaper/issues"
+  },
   "publishConfig": {
     "access": "public"
   },

@@ -2,6 +2,8 @@
 
 Version **0.1.0** · DeepSeek Harness (DSH) Host-only bundle · MIT License
 
+GitHub 仓库：<https://github.com/stulin/bank-recon-workpaper> · 问题反馈：<https://github.com/stulin/bank-recon-workpaper/issues>
+
 一个从零实现的本地对账底稿插件：读取两份本地 CSV（银行流水、总账），按**完全一致的带符号金额 + 含端点的日期窗口 + 一对一**进行确定性匹配，写出一份可复核的 XLSX 底稿和一份本地 JSON 快照。它不联网、不调用模型、不自动调账、不审批、不回写银行或 ERP。
 
 > 这是一个供财务或审计人员复核的**比对底稿生成工具**，不是审计、鉴证、会计、税务或法律意见，也不能替代银行确认、控制测试或专业判断。请先阅读 [RESPONSIBLE_USE.md](RESPONSIBLE_USE.md)。
@@ -39,11 +41,25 @@ The plugin makes no network or model calls, no automatic postings, no approvals,
 
 这是一个无构建步骤、无第三方运行时依赖的 DSH Bundle，要求 DSH `^0.4.0-rc.1`（本版本在 `0.4.0-rc.1` 上验证）。
 
+### 方式一：通过 DSH 插件索引安装（推荐）
+
+1. 在 DSH 的 **Plugins** 页面启用实验性功能 **Custom plugin indexes**，打开 **Discover** 标签页。
+2. 选择 **Add index source**，添加索引地址：
+
+```text
+https://stulin.github.io/bank-recon-workpaper/index.json
+```
+
+3. 在索引中找到 **Bank reconciliation workpaper / 银行对账底稿**，确认来源为 GitHub 仓库 `stulin/bank-recon-workpaper` 的精确 commit 后安装。
+4. 安装完成后新建一个会话，让 Agent 重新捕获三个工具的定义。
+
+### 方式二：从本地目录安装（开发或离线）
+
 1. 在 DSH 的插件管理页面选择本地目录安装，或由当前会话调用 `plugin_manager` 的 `install_bundle`，目标为你设置好的 `$BaseDir` 绝对路径。
 2. 若工具列表在已有会话中没有立即刷新，新建一个会话，让 Agent 重新捕获工具定义。
 3. 安装后插件管理器应显示“银行对账底稿 / Bank reconciliation workpaper”。
 
-v0.1.0 采用 **MIT 免费开源发布**；`package.json` 已移除 `"private": true` 并准备公开发布。npm 与 DSH 插件索引地址会在正式发布后补充；在正式发布完成前，请使用本地目录安装。
+v0.1.0 采用 **MIT 免费开源发布**，首发使用 GitHub **Git 源**分发，不依赖 npm 账号；`package.json` 同时保留公开发布到 npm 的配置，后续创建 npm 账号后可增加 npm 安装源。索引由本仓库 `docs/index.json` 提供，Git 版本固定到精确的 40 位 commit SHA。
 
 ## 路径约定：先设置你自己的 base_dir
 
@@ -215,6 +231,12 @@ python .\test\verify_workbook.py .\examples\reconciliation-workpaper.xlsx
 本版本已在 DSH `0.4.0-rc.1`、Node `24.22.3` 上跑通测试；开发时用 `openpyxl 3.1.5` 和 LibreOffice 独立打开并渲染样例底稿。测试覆盖固定精度、日期、CSV 引号/编码路径、窗口边界、样本核对、余额断点、XLSX ZIP/OPC 结构、公式注入防护、快照一致性和覆盖拒绝。样例、手工测试指南、测试与本地化脚本会随发布包提供；插件运行时不执行这些脚本，也不需要用户安装 Python。`openpyxl` 只用于可选的开发校验。
 
 发布包在运行所需文件之外，还包含 `examples/` 的可运行样例、`manual-test/` 的手工测试用例与指南、`scripts/` 的样例生成/中文本地化工具，以及 `test/` 的测试与校验脚本；不会包含 `manual-test/out` 中生成的工作底稿、`manual-test/localized/` 的本地化副本、临时文件、预览截图或任何账号凭据。
+
+## 支持与反馈
+
+- GitHub Issues：<https://github.com/stulin/bank-recon-workpaper/issues>
+- 版本变更：[CHANGELOG.md](CHANGELOG.md)
+- 安装与使用问题请附：DSH 版本、操作系统、输入文件表头（可脱敏）、实际工具名、完整错误信息和预期结果；不要上传真实客户流水或未脱敏财务数据。
 
 ## 原创、许可与声明
 
