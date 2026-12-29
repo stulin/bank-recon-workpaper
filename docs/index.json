@@ -1,0 +1,101 @@
+{
+  "format": 1,
+  "title": {
+    "en": "stulin DSH plugins",
+    "zh": "stulin 的 DSH 插件"
+  },
+  "description": {
+    "en": "Locally runnable, human-review plugins for DeepSeek Harness.",
+    "zh": "由 stulin 发布的、可在本地运行并保留人工复核边界的 DeepSeek Harness 插件。"
+  },
+  "metadata": {
+    "categories": {
+      "finance": {
+        "title": {
+          "en": "Finance",
+          "zh": "财务"
+        }
+      }
+    },
+    "labels": {
+      "local-first": {
+        "title": {
+          "en": "Local-first",
+          "zh": "本地优先"
+        }
+      },
+      "csv": {
+        "title": {
+          "en": "CSV",
+          "zh": "CSV"
+        }
+      },
+      "xlsx": {
+        "title": {
+          "en": "XLSX",
+          "zh": "XLSX"
+        }
+      },
+      "human-review": {
+        "title": {
+          "en": "Human review",
+          "zh": "人工复核"
+        }
+      }
+    },
+    "sortKeys": {
+      "published": {
+        "title": {
+          "en": "Published",
+          "zh": "发布时间"
+        },
+        "order": "desc"
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "bank-recon-workpaper",
+      "title": {
+        "en": "Bank reconciliation workpaper",
+        "zh": "银行对账底稿"
+      },
+      "description": {
+        "en": "Compare local bank-statement and general-ledger CSVs by exact signed amount and date window; write a human-review XLSX workpaper and a local JSON snapshot.",
+        "zh": "按完全一致的带符号金额和日期窗口核对本地银行流水与总账 CSV，生成供人工复核的 XLSX 底稿和 JSON 快照。"
+      },
+      "icon": "icon.svg",
+      "author": "stulin",
+      "homepage": "https://github.com/stulin/bank-recon-workpaper#readme",
+      "repository": {
+        "url": "https://github.com/stulin/bank-recon-workpaper"
+      },
+      "metadata": {
+        "category": "finance",
+        "labels": [
+          "local-first",
+          "csv",
+          "xlsx",
+          "human-review"
+        ],
+        "sortKeys": {
+          "published": 1798512866
+        }
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1798512866,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/stulin/bank-recon-workpaper",
+            "commit": "e2512432cc41cb18465fbeb2e7e7ecc8ba259ac4"
+          },
+          "engines": {
+            "dsh": "^0.4.0-rc.1"
+          }
+        }
+      ]
+    }
+  ]
+}
