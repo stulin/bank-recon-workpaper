@@ -18,6 +18,7 @@ import {
 } from './storage.js';
 import { buildSnapshot } from './workpaper.js';
 import { buildXlsx } from './xlsx.js';
+import { assertWriteAllowed } from './file-policy.js';
 
 function argsRecord(rawArgs) {
   if (typeof rawArgs !== 'object' || rawArgs === null || Array.isArray(rawArgs)) {
@@ -123,7 +124,7 @@ function summarizeReconciliation(snapshot, workpaperFile, snapshotFile) {
  * Reconcile two local CSV files and write a new XLSX plus its companion JSON snapshot.
  * Existing files are never overwritten. No network, model, approval, posting, or write-back occurs.
  */
-export async function runReconciliation(rawArgs, signal) {
+export async function runReconciliation(rawArgs, signal, writeContext) {
   const request = parseReconcileArgs(rawArgs);
   const createdAt = new Date().toISOString();
   const runId = makeRunId(createdAt);
@@ -135,6 +136,8 @@ export async function runReconciliation(rawArgs, signal) {
     || samePath(snapshotFile, request.ledgerFile)) {
     fail('PATH_CONFLICT', 'Output paths must not coincide with either input CSV file');
   }
+  await assertWriteAllowed(writeContext?.policy, workpaperFile, 'workpaper output file');
+  await assertWriteAllowed(writeContext?.policy, snapshotFile, 'workpaper snapshot file');
   await assertNewTarget(workpaperFile, 'workpaper output file');
   await assertNewTarget(snapshotFile, 'workpaper snapshot file');
   abortCheck(signal);
@@ -154,11 +157,11 @@ export async function runReconciliation(rawArgs, signal) {
   const snapshotBytes = Buffer.from(JSON.stringify(snapshot), 'utf8');
   abortCheck(signal);
 
-  await writeNewFile(snapshotFile, snapshotBytes, 'workpaper snapshot file', signal);
+  await writeNewFile(snapshotFile, snapshotBytes, 'workpaper snapshot file', signal, writeContext);
   try {
-    await writeNewFile(workpaperFile, workbook, 'workpaper output file', signal);
+    await writeNewFile(workpaperFile, workbook, 'workpaper output file', signal, writeContext);
   } catch (error) {
-    await removeQuietly(snapshotFile);
+    await removeQuietly(snapshotFile, writeContext);
     throw error;
   }
   return summarizeReconciliation(snapshot, workpaperFile, snapshotFile);
@@ -191,14 +194,15 @@ function parseExportArgs(rawArgs) {
   return { snapshotFile, outputFile };
 }
 
-export async function exportWorkpaperFromArgs(rawArgs, signal) {
+export async function exportWorkpaperFromArgs(rawArgs, signal, writeContext) {
   const { snapshotFile, outputFile } = parseExportArgs(rawArgs);
+  await assertWriteAllowed(writeContext?.policy, outputFile, 'workpaper output file');
   await assertNewTarget(outputFile, 'workpaper output file');
   const snapshot = await loadSnapshotFile(snapshotFile, signal);
   abortCheck(signal);
   const workbook = buildXlsx(snapshot);
   abortCheck(signal);
-  await writeNewFile(outputFile, workbook, 'workpaper output file', signal);
+  await writeNewFile(outputFile, workbook, 'workpaper output file', signal, writeContext);
   return {
     run_id: snapshot.run_id,
     created_at: snapshot.created_at,

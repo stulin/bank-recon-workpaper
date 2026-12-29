@@ -20,6 +20,7 @@ import {
 import { loadStatement } from '../src/csv.js';
 import { buildSnapshot, validateSnapshot } from '../src/workpaper.js';
 import { buildXlsx } from '../src/xlsx.js';
+import { apply as applyBankReconPlugin, inject as bankReconInject } from '../index.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BANK_FILE = path.join(ROOT, 'examples', 'bank-statement.csv');
@@ -33,6 +34,16 @@ function expectInputError(code) {
     assert.equal(error.code, code);
     return true;
   };
+}
+
+async function pathExists(target) {
+  try {
+    await fs.lstat(target);
+    return true;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    throw error;
+  }
 }
 
 /** Minimal ZIP reader for verifying this package's writer in tests. */
@@ -323,6 +334,238 @@ test('end-to-end tools write new files, explain items, re-export deterministical
     explainUnmatchedFromArgs({ snapshot_file: result.snapshot_file, item_id: 'B999999' }),
     expectInputError('ITEM_NOT_FOUND'),
   );
+});
+
+test('DSH read-only policy blocks reconciliation and export before creating files or directories', async () => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-read-only-'));
+  const policy = { mode: 'read-only', workspaceRoot: workspace };
+  const missingDirectory = path.join(workspace, 'must-not-exist', 'nested');
+  const workpaper = path.join(missingDirectory, 'workpaper.xlsx');
+  const exportTarget = path.join(workspace, 'export-must-not-exist', 'nested', 'reexport.xlsx');
+  let backendCalls = 0;
+  const forbiddenFileSystem = {
+    async resolve() {
+      backendCalls += 1;
+      throw new Error('The write backend must not be reached under read-only policy.');
+    },
+    async writeBytes() {
+      backendCalls += 1;
+      throw new Error('The write backend must not be reached under read-only policy.');
+    },
+    async deleteFile() {
+      backendCalls += 1;
+      throw new Error('The delete backend must not be reached under read-only policy.');
+    },
+  };
+  const writeContext = { policy, fileSystem: forbiddenFileSystem };
+  try {
+    await assert.rejects(
+      runReconciliation({
+        bank_file: BANK_FILE,
+        ledger_file: LEDGER_FILE,
+        output_file: workpaper,
+      }, undefined, writeContext),
+      expectInputError('FS_SANDBOX_DENIED'),
+    );
+    await assert.rejects(
+      exportWorkpaperFromArgs({
+        snapshot_file: path.join(ROOT, 'examples', 'reconciliation-workpaper.workpaper.json'),
+        output_file: exportTarget,
+      }, undefined, writeContext),
+      expectInputError('FS_SANDBOX_DENIED'),
+    );
+    assert.equal(backendCalls, 0);
+    assert.equal(await pathExists(path.dirname(workpaper)), false);
+    assert.equal(await pathExists(workpaper), false);
+    assert.equal(await pathExists(path.dirname(exportTarget)), false);
+    assert.equal(await pathExists(exportTarget), false);
+  } finally {
+    await fs.rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test('workspace-write policy denies out-of-scope explicit and default outputs without side effects', async () => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-policy-workspace-'));
+  const outsideBase = await fs.mkdtemp(path.join(ROOT, '.policy-outside-'));
+  const outsideInput = await fs.mkdtemp(path.join(ROOT, '.policy-default-'));
+  const policy = { mode: 'workspace-write', workspaceRoot: workspace };
+  const outOfScopeWorkpaper = path.join(outsideBase, 'missing-parent', 'nested', 'workpaper.xlsx');
+  try {
+    await fs.copyFile(BANK_FILE, path.join(outsideInput, 'bank.csv'));
+    await fs.copyFile(LEDGER_FILE, path.join(outsideInput, 'ledger.csv'));
+
+    await assert.rejects(
+      runReconciliation({
+        bank_file: BANK_FILE,
+        ledger_file: LEDGER_FILE,
+        output_file: outOfScopeWorkpaper,
+      }, undefined, { policy }),
+      expectInputError('FS_SANDBOX_DENIED'),
+    );
+    assert.equal(await pathExists(path.dirname(outOfScopeWorkpaper)), false);
+    assert.equal(await pathExists(outOfScopeWorkpaper), false);
+
+    await assert.rejects(
+      runReconciliation({
+        bank_file: path.join(outsideInput, 'bank.csv'),
+        ledger_file: path.join(outsideInput, 'ledger.csv'),
+      }, undefined, { policy }),
+      expectInputError('FS_SANDBOX_DENIED'),
+    );
+    assert.deepEqual((await fs.readdir(outsideInput)).sort(), ['bank.csv', 'ledger.csv']);
+  } finally {
+    await fs.rm(workspace, { recursive: true, force: true });
+    await fs.rm(outsideBase, { recursive: true, force: true });
+    await fs.rm(outsideInput, { recursive: true, force: true });
+  }
+});
+
+test('workspace-write policy allows in-scope output, rechecks overwrite, and still denies read-only export', async () => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-policy-allowed-'));
+  const workpaper = path.join(workspace, 'nested', 'subdir', 'workpaper.xlsx');
+  const exportTarget = path.join(workspace, 'reexport', 'nested', 'workpaper.xlsx');
+  const readOnlyExport = path.join(workspace, 'read-only-export', 'nested', 'workpaper.xlsx');
+  const policy = { mode: 'workspace-write', workspaceRoot: workspace };
+  try {
+    const result = await runReconciliation({
+      bank_file: BANK_FILE,
+      ledger_file: LEDGER_FILE,
+      output_file: workpaper,
+    }, undefined, { policy });
+    assert.equal(await pathExists(workpaper), true);
+    assert.equal(await pathExists(result.snapshot_file), true);
+    const originalWorkpaper = await fs.readFile(workpaper);
+
+    await assert.rejects(
+      runReconciliation({
+        bank_file: BANK_FILE,
+        ledger_file: LEDGER_FILE,
+        output_file: workpaper,
+      }, undefined, { policy }),
+      expectInputError('OUTPUT_EXISTS'),
+    );
+    assert.deepEqual(await fs.readFile(workpaper), originalWorkpaper);
+
+    await exportWorkpaperFromArgs({
+      snapshot_file: result.snapshot_file,
+      output_file: exportTarget,
+    }, undefined, { policy });
+    assert.equal(await pathExists(exportTarget), true);
+    await assert.rejects(
+      exportWorkpaperFromArgs({
+        snapshot_file: result.snapshot_file,
+        output_file: exportTarget,
+      }, undefined, { policy }),
+      expectInputError('OUTPUT_EXISTS'),
+    );
+
+    await assert.rejects(
+      exportWorkpaperFromArgs({
+        snapshot_file: result.snapshot_file,
+        output_file: readOnlyExport,
+      }, undefined, { policy: { mode: 'read-only', workspaceRoot: workspace } }),
+      expectInputError('FS_SANDBOX_DENIED'),
+    );
+    assert.equal(await pathExists(path.dirname(readOnlyExport)), false);
+  } finally {
+    await fs.rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test('workspace-write passes the policy and createIfAbsent guard to the DSH filesystem backend', async () => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'bank-recon-policy-backend-'));
+  const workpaper = path.join(workspace, 'workpaper.xlsx');
+  const policy = { mode: 'workspace-write', workspaceRoot: workspace, additionalWritableRoots: [] };
+  const writes = [];
+  const fileSystem = {
+    async resolve(target) {
+      return { displayPath: target, targetKey: target };
+    },
+    async writeBytes(target, data, expected, signal, receivedPolicy) {
+      writes.push({ target, expected, receivedPolicy });
+      await fs.writeFile(target.displayPath, data, { flag: 'wx' });
+      return { operation: 'create', version: 1 };
+    },
+    async deleteFile() {},
+  };
+  try {
+    const result = await runReconciliation({
+      bank_file: BANK_FILE,
+      ledger_file: LEDGER_FILE,
+      output_file: workpaper,
+    }, undefined, { policy, fileSystem });
+    assert.equal(writes.length, 2);
+    assert.ok(writes.every(write => write.expected.kind === 'createIfAbsent'));
+    assert.ok(writes.every(write => write.receivedPolicy === policy));
+    assert.deepEqual(writes.map(write => write.target.displayPath).sort(), [result.snapshot_file, workpaper].sort());
+    assert.equal(await pathExists(workpaper), true);
+    assert.equal(await pathExists(result.snapshot_file), true);
+  } finally {
+    await fs.rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test('DSH tool wiring resolves the session policy for each write', async () => {
+  const registered = new Map();
+  const calls = [];
+  let backendCalls = 0;
+  const policy = { mode: 'read-only', workspaceRoot: os.tmpdir() };
+  const ctx = {
+    fs: {
+      async resolve() {
+        backendCalls += 1;
+        throw new Error('The filesystem backend must not be called under read-only policy.');
+      },
+      async writeBytes() {
+        backendCalls += 1;
+        throw new Error('The filesystem backend must not be called under read-only policy.');
+      },
+      async deleteFile() {
+        backendCalls += 1;
+        throw new Error('The filesystem backend must not be called under read-only policy.');
+      },
+    },
+    sandboxPolicy: {
+      resolve(request) {
+        calls.push(request);
+        return policy;
+      },
+    },
+    tools: {
+      register(tool) {
+        registered.set(tool.name, tool);
+        return () => {};
+      },
+    },
+    effect(callback) {
+      callback();
+      return () => {};
+    },
+  };
+  const output = path.join(os.tmpdir(), `bank-recon-wiring-${process.pid}-${Date.now()}`, 'workpaper.xlsx');
+  try {
+    applyBankReconPlugin(ctx);
+    assert.deepEqual(bankReconInject, ['tools', 'fs', 'sandboxPolicy']);
+    const tool = registered.get('reconcile_bank_statements');
+    assert.ok(tool, 'reconcile tool should be registered');
+    const session = { id: 'session-policy-test' };
+    const parent = { token: Symbol('parent-execution') };
+    await assert.rejects(
+      tool.execute({
+        bank_file: BANK_FILE,
+        ledger_file: LEDGER_FILE,
+        output_file: output,
+      }, { signal: undefined, agent: { session }, parent }),
+      expectInputError('FS_SANDBOX_DENIED'),
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].session, session);
+    assert.equal(calls[0].parent, parent.token);
+    assert.equal(backendCalls, 0);
+    assert.equal(await pathExists(path.dirname(output)), false);
+  } finally {
+    await fs.rm(path.dirname(output), { recursive: true, force: true });
+  }
 });
 
 test('snapshot validation rejects malformed and internally inconsistent files', async () => {

@@ -4,7 +4,7 @@
 [![npm version](https://img.shields.io/npm/v/bank-recon-workpaper.svg)](https://www.npmjs.com/package/bank-recon-workpaper)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/stulin/bank-recon-workpaper/blob/main/LICENSE)
 
-Version **0.1.1** · DeepSeek Harness (DSH) Host-only bundle · MIT License
+Version **0.1.2** · DeepSeek Harness (DSH) Host-only bundle · MIT License
 
 项目主页：<https://stulin.github.io/bank-recon-workpaper/> · GitHub 仓库：<https://github.com/stulin/bank-recon-workpaper> · npm：<https://www.npmjs.com/package/bank-recon-workpaper> · 问题反馈：<https://github.com/stulin/bank-recon-workpaper/issues>
 
@@ -27,7 +27,7 @@ Version **0.1.1** · DeepSeek Harness (DSH) Host-only bundle · MIT License
 
 `bank-recon-workpaper` is a local-first DSH plugin that compares a bank-statement CSV with a general-ledger CSV using exact signed amounts and an inclusive date window, one-to-one only. It writes a review-ready XLSX workbook (Summary, Bank, GL, Matches, Unmatched, Data Quality) plus a companion JSON snapshot, and registers three tools: `reconcile_bank_statements`, `explain_unmatched_item`, and `export_reconciliation_workpaper`.
 
-The plugin makes no network or model calls, no automatic postings, no approvals, and no bank/ERP write-back. It never overwrites existing files. Amounts use fixed-point arithmetic; CSV-derived text is written as inline text cells, never as formulas. Results depend entirely on the supplied files, use the same currency and decimal places on both sides, and require qualified human review. The closing-balance indicator assumes equal opening balances and is not an assurance conclusion. See [RESPONSIBLE_USE.md](RESPONSIBLE_USE.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The plugin makes no network or model calls, no automatic postings, no approvals, and no bank/ERP write-back. It never overwrites existing files. In DSH tool calls, output writes follow the active session filesystem policy. Amounts use fixed-point arithmetic; CSV-derived text is written as inline text cells, never as formulas. Results depend entirely on the supplied files, use the same currency and decimal places on both sides, and require qualified human review. The closing-balance indicator assumes equal opening balances and is not an assurance conclusion. See [RESPONSIBLE_USE.md](RESPONSIBLE_USE.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## 定位与责任边界
 
@@ -36,6 +36,7 @@ The plugin makes no network or model calls, no automatic postings, no approvals,
 - **模型不参与计算**：插件本身不调用任何模型。Agent 只能在需要时读取底稿事实并生成解释；`explain_unmatched_item` 返回的也只是规则化候选原因，不是原因认定。
 - **人工保留最终判断**：所有输出都带有 `requires_human_review` 或免责声明。零差异只是特定假设下的算术指标，不等于已审计、已批准或数据完整。
 - **不覆盖、不自动外发**：默认生成新的时间戳文件；显式输出路径若已存在则拒绝执行。插件代码不发起网络请求，也不包含遥测。
+- **遵守 DSH 会话文件系统策略**：通过 DSH 工具调用时，每次写入前会根据当前会话解析 sandbox policy。`read-only` 拒绝所有目录创建、XLSX 与 JSON 输出；`workspace-write` 只允许会话工作区、显式附加可写目录或平台临时目录；`danger-full-access` 不限制。拒绝发生在创建任何目录或文件之前，原本的无覆盖保护仍然保留。
 - **使用边界**：请仅处理你有权访问和处理的财务数据；遵守所在机构的隐私、留存、备份和证据保全要求。
 
 ## 功能
@@ -65,7 +66,7 @@ The plugin makes no network or model calls, no automatic postings, no approvals,
 https://stulin.github.io/bank-recon-workpaper/index.json
 ```
 
-3. 在索引中找到 **Bank reconciliation workpaper / 银行对账底稿**，确认来源为 npm 包 `bank-recon-workpaper@0.1.1` 后安装。
+3. 在索引中找到 **Bank reconciliation workpaper / 银行对账底稿**，确认来源为 npm 包 `bank-recon-workpaper@0.1.2` 后安装。
 4. 安装完成后新建一个会话，让 Agent 重新捕获三个工具的定义。
 
 ### 方式二：从本地目录安装（开发或离线）
@@ -74,7 +75,7 @@ https://stulin.github.io/bank-recon-workpaper/index.json
 2. 若工具列表在已有会话中没有立即刷新，新建一个会话，让 Agent 重新捕获工具定义。
 3. 安装后插件管理器应显示“银行对账底稿 / Bank reconciliation workpaper”。
 
-v0.1.1 采用 **MIT 免费开源发布**，已发布到 npm，并作为 DSH 插件索引的首选安装源。GitHub 仓库保留源码、提交记录和问题跟踪；`package.json` 保留 npm 公开发布配置。索引由本仓库 `docs/index.json` 提供；如果 npm 不可用，也可以从 GitHub 源码或本地目录安装。
+v0.1.2 采用 **MIT 免费开源发布**，已发布到 npm，并作为 DSH 插件索引的首选安装源。GitHub 仓库保留源码、提交记录和问题跟踪；`package.json` 保留 npm 公开发布配置。索引由本仓库 `docs/index.json` 提供；如果 npm 不可用，也可以从 GitHub 源码或本地目录安装。
 
 ## 路径约定：先设置你自己的 base_dir
 
@@ -123,7 +124,7 @@ reconcile_bank_statements
   decimal_places = 2
 ```
 
-`output_file` 必须是一个**尚不存在的** `.xlsx` 绝对路径；可以改到你自己的输出目录，插件会在父目录不存在时创建它。输出旁边的 `.workpaper.json` 会由插件自动生成。
+`output_file` 必须是一个**尚不存在的** `.xlsx` 绝对路径；可以改到你自己的输出目录。在 DSH 当前会话策略允许的位置，插件会在父目录不存在时创建它；在只读或越界位置，写入和目录创建都会被拒绝，且不会留下文件或空目录。输出旁边的 `.workpaper.json` 会由插件自动生成，并受同一策略约束。
 
 也可以直接运行仓库的样例生成脚本：
 
@@ -159,7 +160,7 @@ node .\scripts\generate-example.mjs
 
 ## 工具接口
 
-所有路径都必须是**绝对本地路径**，且文件扩展名必须匹配：CSV 输入用 `.csv`，XLSX 输出用 `.xlsx`，快照用 `.json`。插件拒绝 UNC/双斜杠网络路径。相对路径不会被自动解析。
+所有路径都必须是**绝对本地路径**，且文件扩展名必须匹配：CSV 输入用 `.csv`，XLSX 输出用 `.xlsx`，快照用 `.json`。插件拒绝 UNC/双斜杠网络路径。相对路径不会被自动解析。通过 DSH 调用时，目录创建、XLSX 底稿和 JSON 快照写入还会先经过当前会话的文件系统策略检查。
 
 ### `reconcile_bank_statements`
 
@@ -213,6 +214,7 @@ node .\scripts\generate-example.mjs
 ## 本地数据与隐私
 
 - 插件运行在 DSH Host 进程内，只读取显式传入的两个 CSV，只写入你指定的 XLSX 与旁边的 JSON 快照。插件代码没有网络客户端、模型客户端、遥测或回写逻辑。
+- 在 DSH 工具调用中，写前检查会解析当前会话的 sandbox policy，并把该策略交给宿主的受管文件系统执行。`read-only` 下不会创建任何输出目录、XLSX 或 JSON；`workspace-write` 下越界写入同样在产生副作用前被拒绝。直接以脚本方式调用内部 service API 不属于 DSH 会话，需要调用者自行限制路径。
 - 它**不会加密、脱敏、签名或设置访问控制**。XLSX 和快照都包含财务数据；请把它们放在受控目录，并按机构要求备份、留存和删除。
 - 如果你的 DSH 会话使用云端模型，Agent 调用工具时可能把工具参数、摘要、路径和它请求的解释结果发送给模型。`reconcile_bank_statements` 的返回值刻意不包含流水描述，但解释工具会返回单条描述与摘要。敏感数据场景请使用经批准的本地或企业模型配置，并仅对需要解释的项目调用解释工具。
 - 插件拒绝 UNC 路径，但操作系统仍可能把映射的网络驱动器当成盘符；网络文件系统层面的访问控制由你的环境负责。
@@ -243,7 +245,7 @@ node .\scripts\generate-example.mjs
 python .\test\verify_workbook.py .\examples\reconciliation-workpaper.xlsx
 ```
 
-本版本已在 DSH `0.4.0-rc.1`、Node `24.22.3` 上跑通测试；开发时用 `openpyxl 3.1.5` 和 LibreOffice 独立打开并渲染样例底稿。测试覆盖固定精度、日期、CSV 引号/编码路径、窗口边界、样本核对、余额断点、XLSX ZIP/OPC 结构、公式注入防护、快照一致性和覆盖拒绝。样例、手工测试指南、测试与本地化脚本会随发布包提供；插件运行时不执行这些脚本，也不需要用户安装 Python。`openpyxl` 只用于可选的开发校验。
+本版本已在 DSH `0.4.0-rc.1`、Node `24.22.3` 上跑通测试；开发时用 `openpyxl 3.1.5` 和 LibreOffice 独立打开并渲染样例底稿。16 项 Node 测试覆盖固定精度、日期、CSV 引号/编码路径、窗口边界、样本核对、余额断点、XLSX ZIP/OPC 结构、公式注入防护、快照一致性、覆盖拒绝，以及 DSH `read-only`/`workspace-write` 策略下的拒绝无副作用、工作区内写入和会话策略接线。样例、手工测试指南、测试与本地化脚本会随发布包提供；插件运行时不执行这些脚本，也不需要用户安装 Python。`openpyxl` 只用于可选的开发校验。
 
 发布包在运行所需文件之外，还包含 `examples/` 的可运行样例、`manual-test/` 的手工测试用例与指南、`scripts/` 的样例生成/中文本地化工具，以及 `test/` 的测试与校验脚本；不会包含 `manual-test/out` 中生成的工作底稿、`manual-test/localized/` 的本地化副本、临时文件、预览截图或任何账号凭据。
 

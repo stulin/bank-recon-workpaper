@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fail, InputError } from './errors.js';
 import { MAX_SNAPSHOT_BYTES } from './constants.js';
 import { validateSnapshot } from './workpaper.js';
+import { assertWriteAllowed } from './file-policy.js';
 
 function abortIfNeeded(signal) {
   if (signal?.aborted) {
@@ -56,9 +57,37 @@ export async function assertNewTarget(target, label) {
   }
 }
 
-/** Write a new file without overwriting an existing path. A partial file from a failed write is removed. */
-export async function writeNewFile(target, data, label, signal) {
+function outputExistsError(target, label) {
+  return new InputError('OUTPUT_EXISTS',
+    `${label} already exists: ${path.basename(target)}. Existing files are never overwritten; choose a new file name.`);
+}
+
+function isOutputExistsError(error) {
+  return error?.code === 'EEXIST' || error?.code === 'FS_NOT_OBSERVED' || error?.code === 'FS_STALE_VERSION';
+}
+
+/**
+ * Write a new file without overwriting an existing path. When a DSH write
+ * context is supplied, its session policy is checked before any directory or
+ * file mutation and the DSH filesystem backend performs the write.
+ */
+export async function writeNewFile(target, data, label, signal, writeContext) {
   abortIfNeeded(signal);
+  const policy = writeContext?.policy;
+  await assertWriteAllowed(policy, target, label);
+  const fileSystem = writeContext?.fileSystem;
+  if (fileSystem !== undefined) {
+    const fsTarget = await fileSystem.resolve(target, signal === undefined ? {} : { signal });
+    try {
+      await fileSystem.writeBytes(fsTarget, data, { kind: 'createIfAbsent' }, signal, policy);
+    } catch (error) {
+      if (isOutputExistsError(error)) throw outputExistsError(target, label);
+      if (error?.name === 'AbortError' || error?.code === 'FS_ABORTED') throw error;
+      if (typeof error?.code === 'string' && error.code.startsWith('FS_')) throw error;
+      fail('OUTPUT_WRITE_FAILED', `Could not write ${label}: ${path.basename(target)}`);
+    }
+    return;
+  }
   try {
     await fs.mkdir(path.dirname(target), { recursive: true });
   } catch {
@@ -88,8 +117,7 @@ export async function writeNewFile(target, data, label, signal) {
       }
     }
     if (error?.code === 'EEXIST') {
-      fail('OUTPUT_EXISTS',
-        `${label} already exists: ${path.basename(target)}. Existing files are never overwritten; choose a new file name.`);
+      throw outputExistsError(target, label);
     }
     if (error?.name === 'AbortError') throw error;
     fail('OUTPUT_WRITE_FAILED', `Could not write ${label}: ${path.basename(target)}`);
@@ -104,9 +132,14 @@ export async function writeNewFile(target, data, label, signal) {
   }
 }
 
-export async function removeQuietly(target) {
+export async function removeQuietly(target, writeContext) {
   try {
-    await fs.unlink(target);
+    if (writeContext?.fileSystem !== undefined) {
+      const fsTarget = await writeContext.fileSystem.resolve(target);
+      await writeContext.fileSystem.deleteFile(fsTarget, undefined, undefined, writeContext.policy);
+    } else {
+      await fs.unlink(target);
+    }
   } catch {
     // Cleanup is best effort.
   }

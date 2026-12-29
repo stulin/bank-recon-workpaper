@@ -34,6 +34,7 @@ Before relying on a workpaper, a qualified reviewer should, at a minimum:
 - The XLSX workpaper contains the source file names, source-file SHA-256 values, amounts, dates, references, descriptions, and generated findings. The companion JSON snapshot additionally stores the normalized rows used by the explanation and re-export tools. Neither file is encrypted, redacted, access-controlled, or digitally signed by the plugin.
 - When an Agent invokes the plugin, the Agent's model may receive the tool arguments, summary values, file paths, and any explanation result it requests. The reconcile tool deliberately omits statement descriptions from its result, but that does not prevent a model from receiving those descriptions when the explanation tool is called. Use an approved local or enterprise model configuration when the data is sensitive.
 - Existing files are never overwritten. The plugin writes only to explicitly selected new paths or a new timestamped default path.
+- When invoked through DSH tools, each output write resolves the active session filesystem policy before creating any directory, XLSX workpaper, or JSON snapshot. `read-only` rejects all output writes; `workspace-write` allows only the session workspace, explicit additional writable roots, or the platform temporary area; `danger-full-access` is unrestricted. The resolved policy is also passed to the DSH filesystem backend. A denied write must not leave files or newly created parent directories.
 
 ## Security notes
 

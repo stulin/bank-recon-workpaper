@@ -2,6 +2,20 @@
 
 All notable changes to `bank-recon-workpaper` are documented here.
 
+## [0.1.2] - 2026-12-29
+
+### Security
+
+- Enforced DSH's per-call session filesystem policy before creating any output directory, XLSX workpaper, or JSON snapshot.
+- `read-only` sessions now reject all output writes; `workspace-write` sessions are confined to the session workspace, explicit additional writable roots, and the platform temporary area; `danger-full-access` remains unrestricted.
+- Routed DSH-context output writes through the mounted DSH filesystem backend with a `createIfAbsent` guard; the existing no-overwrite checks are retained.
+
+### Added
+
+- Regression tests for read-only denial, explicit and default out-of-scope writes, in-workspace writes, overwrite refusal, DSH backend guard forwarding, and per-call session-policy wiring. Tests also verify that denied writes leave no files or parent directories.
+- Documented the session filesystem-policy behavior in the README and `RESPONSIBLE_USE.md`.
+- Bumped the package and engine version to 0.1.2; reconciliation behavior is unchanged from 0.1.1.
+
 ## [0.1.1] - 2026-12-29
 
 ### Changed

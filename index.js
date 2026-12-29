@@ -8,7 +8,29 @@ import {
 } from './src/service.js';
 
 export const name = 'bank-recon-workpaper';
-export const inject = ['tools'];
+export const inject = ['tools', 'fs', 'sandboxPolicy'];
+
+function sessionWriteContext(ctx, exec) {
+  const request = {};
+  if (exec?.agent?.session !== undefined) request.session = exec.agent.session;
+  if (exec?.parent?.token !== undefined) request.parent = exec.parent.token;
+  return {
+    policy: ctx.sandboxPolicy.resolve(request),
+    fileSystem: ctx.fs,
+  };
+}
+
+const WRITE_TOOLS = new Set(['reconcile_bank_statements', 'export_reconciliation_workpaper']);
+
+function bindWriteContext(tool, ctx) {
+  if (!WRITE_TOOLS.has(tool.name)) return tool;
+  return {
+    ...tool,
+    execute(args, exec) {
+      return tool.execute(args, exec, sessionWriteContext(ctx, exec));
+    },
+  };
+}
 
 const nullableString = { oneOf: [{ type: 'string' }, { type: 'null' }] };
 
@@ -357,8 +379,8 @@ const TOOL_DEFINITIONS = [
     },
     output: { schema: reconcileOutputSchema, render: renderReconciliation },
     isConcurrencySafe: () => false,
-    execute(args, exec) {
-      return runReconciliation(args, exec?.signal);
+    execute(args, exec, writeContext) {
+      return runReconciliation(args, exec?.signal, writeContext);
     },
   },
   {
@@ -418,15 +440,15 @@ const TOOL_DEFINITIONS = [
     },
     output: { schema: exportOutputSchema, render: renderExport },
     isConcurrencySafe: () => true,
-    execute(args, exec) {
-      return exportWorkpaperFromArgs(args, exec?.signal);
+    execute(args, exec, writeContext) {
+      return exportWorkpaperFromArgs(args, exec?.signal, writeContext);
     },
   },
 ];
 
 export function apply(ctx) {
   ctx.effect(() => {
-    const disposers = TOOL_DEFINITIONS.map(tool => ctx.tools.register(tool));
+    const disposers = TOOL_DEFINITIONS.map(tool => ctx.tools.register(bindWriteContext(tool, ctx)));
     return () => {
       for (const dispose of disposers.reverse()) {
         try {
