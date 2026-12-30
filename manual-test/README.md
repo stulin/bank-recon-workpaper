@@ -26,7 +26,7 @@
 | `explain_unmatched_item` | 查询某条未匹配项的确定性事实和候选原因 | `snapshot_file`、`item_id` | `context` | 源行事实、最近同金额项目、候选规则列表、`requires_human_review` |
 | `export_reconciliation_workpaper` | 从已有 JSON 快照重新生成 XLSX | `snapshot_file`、`output_file` | 无 | 新底稿路径、同一 `run_id`、计数和边界声明 |
 
-详细参数与完整输出字段见 [插件 README](../README.md)。所有路径都必须是绝对本地路径；输出文件若已存在会被拒绝，绝不覆盖。
+详细参数与完整输出字段见 [输入、输出、边界与工具接口](../docs/zh/details.md)；安装与验证步骤见 [快速上手](../docs/zh/quickstart.md)。所有路径都必须是绝对本地路径；输出文件若已存在会被拒绝，绝不覆盖。
 
 ## 二、开始前的准备
 
