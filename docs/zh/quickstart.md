@@ -35,7 +35,7 @@ Write-Output "BaseDir = $BaseDir"
    ```text
    https://stulin.github.io/bank-recon-workpaper/index.json
    ```
-4. 找到 **银行对账底稿 / Bank reconciliation workpaper**，确认来源为 `bank-recon-workpaper@0.2.0`，点击安装。
+4. 找到 **银行对账底稿 / Bank reconciliation workpaper**，确认来源为 `bank-recon-workpaper@0.2.1`，点击安装。
 5. 安装完成后**新建一个会话**，让 Agent 重新加载 3 个工具。
 
 ### 验证 3 个工具

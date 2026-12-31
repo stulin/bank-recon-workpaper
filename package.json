@@ -1,6 +1,6 @@
 {
   "name": "bank-recon-workpaper",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local, human-review bank-to-ledger reconciliation workpaper generator for DeepSeek Harness and standalone demo use, with CSV/XLSX import, exact fixed-point matching, standard balance reconciliation, quality hints, and no network, model, posting, approval, or write-back calls.",
   "type": "module",
   "license": "MIT",

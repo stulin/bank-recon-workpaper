@@ -35,7 +35,7 @@ Requires DSH `^0.4.0-rc.1` (verified on `0.4.0-rc.1`). **Install from the public
    ```text
    https://stulin.github.io/bank-recon-workpaper/index.json
    ```
-4. Find **Bank reconciliation workpaper / 银行对账底稿**, confirm the source is `bank-recon-workpaper@0.2.0`, and install it.
+4. Find **Bank reconciliation workpaper / 银行对账底稿**, confirm the source is `bank-recon-workpaper@0.2.1`, and install it.
 5. Create a **new session** after installation so the Agent reloads the three tools.
 
 ### Verify all three tools

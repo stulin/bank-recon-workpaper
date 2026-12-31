@@ -9,7 +9,7 @@ A local-first bank-to-ledger reconciliation workpaper tool. It reads local CSV o
 [![npm version](https://img.shields.io/npm/v/bank-recon-workpaper.svg)](https://www.npmjs.com/package/bank-recon-workpaper)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Current release **0.2.0** · MIT License · No third-party runtime dependencies
+Current release **0.2.1** · MIT License · No third-party runtime dependencies
 
 [![Example workpaper Summary worksheet](https://stulin.github.io/bank-recon-workpaper/preview.png)](https://stulin.github.io/bank-recon-workpaper/)
 

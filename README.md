@@ -9,7 +9,7 @@
 [![npm version](https://img.shields.io/npm/v/bank-recon-workpaper.svg)](https://www.npmjs.com/package/bank-recon-workpaper)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-当前发布版本 **0.2.0** · MIT License · 无需第三方运行时依赖
+当前发布版本 **0.2.1** · MIT License · 无需第三方运行时依赖
 
 [![示例底稿 Summary 工作表预览](https://stulin.github.io/bank-recon-workpaper/preview.png)](https://stulin.github.io/bank-recon-workpaper/)
 

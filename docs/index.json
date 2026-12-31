@@ -79,13 +79,13 @@
           "human-review"
         ],
         "sortKeys": {
-          "published": 1798543391
+          "published": 1798698820
         }
       },
       "versions": [
         {
-          "version": "0.2.0",
-          "publishTimestamp": 1798543391,
+          "version": "0.2.1",
+          "publishTimestamp": 1798698820,
           "source": {
             "type": "npm"
           },

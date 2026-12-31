@@ -2,6 +2,18 @@
 
 All notable changes to `bank-recon-workpaper` are documented here.
 
+## [0.2.1] - 2026-12-31
+
+### Added
+
+- Local demo sample-template downloads for bank and ledger inputs (CSV and XLSX), with documentation in the demo guide and examples README.
+
+### Changed
+
+- Restructured the documentation into a concise Chinese README, a separate English README, and dedicated Chinese and English quick-start and details documents; the npm package now ships these files so the npm README matches the GitHub README.
+- Updated the DSH plugin index to publish `bank-recon-workpaper@0.2.1`.
+- Bumped the package and engine version to 0.2.1; the deterministic reconciliation rules, output format, and human-review boundaries are unchanged from 0.2.0.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
